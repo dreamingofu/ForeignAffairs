@@ -1,0 +1,76 @@
+/* The Daily Intelligence Briefing, and the tabs it shares with the page of all headlines. */
+.page:has(.daily-head) { padding-top: 24px; padding-bottom: 56px; }
+.daily-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 28px; padding-bottom: 12px; border-bottom: 3px double var(--navy); }
+.page .daily-head h1 { font-size: 46px; }
+.daily-tabs { display: flex; gap: 22px; font: 500 16px/1.3 var(--ui); }
+.daily-tabs a { padding: 7px 0 5px; border-bottom: 3px solid transparent; color: #0b4eae; text-decoration: none; }
+.daily-tabs a:hover { border-color: #b9c6d4; }
+.daily-tabs a[aria-current] { border-color: var(--navy); color: var(--navy); font-weight: 650; }
+.daily-dateline { display: flex; flex-wrap: wrap; gap: 2px 18px; padding: 9px 0; color: var(--soft); font: 400 14.5px/1.4 var(--ui); font-variant-numeric: tabular-nums; }
+.daily-dateline strong { color: var(--navy); font-weight: 650; }
+
+.daily-status { color: var(--soft); font: 400 14px/1.45 var(--ui); }
+.daily-status:is(.problem, .is-demo) { padding: 8px 12px; border-radius: 6px; background: #fdeedd; color: #5c3209; }
+.daily-status.is-demo { background: var(--sky); color: var(--navy); }
+.daily-status button { padding: 2px 4px; border: 0; background: none; color: #0b4eae; text-decoration: underline; }
+.daily-status button[aria-disabled='true'] { opacity: 0.65; cursor: default; }
+
+.daily-overview { display: flex; flex-wrap: wrap; gap: 4px 30px; margin: 10px 0 0; padding: 9px 0; border-block: 1px solid var(--line); color: var(--soft); font: 400 14.5px/1.4 var(--ui); list-style: none; }
+.daily-overview strong { margin-right: 3px; color: var(--navy); font: 700 21px/1.2 var(--display); font-variant-numeric: tabular-nums; }
+.daily-overview li > span { margin-left: 5px; }
+
+/* The publisher's account on the left, Meridian's background on the right. */
+.daily-story { display: grid; grid-template-columns: minmax(0, 1fr) minmax(290px, 380px); gap: 6px 40px; align-items: start; }
+.daily-story.is-lead { padding: 16px 0 22px; }
+.daily-meta { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--soft); font: 400 13.5px/1.4 var(--ui); }
+.daily-meta p { display: flex; flex-wrap: wrap; gap: 1px 14px; }
+.daily-meta strong { color: var(--navy); font-weight: 650; }
+.daily-meta .is-conflict { color: #a5121a; }
+.daily-meta .is-risk { color: #8a4300; }
+.daily-meta .is-diplomacy { color: #0b4eae; }
+.daily-meta .save { flex: none; margin: -8px -10px -8px 0; }
+.daily-account :is(h2, h3) { max-width: 30em; color: var(--ink); font-family: var(--display); font-weight: 700; text-wrap: pretty; overflow-wrap: anywhere; }
+.daily-account h2 { font-size: 36px; line-height: 1.1; letter-spacing: -0.022em; }
+.daily-account h3 { font-size: 23px; line-height: 1.2; letter-spacing: -0.012em; }
+.daily-account :is(h2, h3) a { text-decoration: none; }
+.daily-account :is(h2, h3) a:hover { text-decoration: underline; text-decoration-thickness: 2px; }
+.daily-summary { max-width: 70ch; margin-top: 6px; font-size: 16px; line-height: 1.45; }
+.is-lead .daily-summary { margin-top: 9px; font-size: 17.5px; }
+.daily-sources { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 8px; color: var(--soft); font: 400 13px/1.35 var(--ui); }
+.daily-sources .intel-original { margin: 0; }
+.daily-caution { max-width: 78ch; margin-top: 6px; color: #8a4300; font: 400 13px/1.45 var(--ui); }
+.daily-account .fine { margin-top: 5px; }
+
+.daily-analysis { padding: 10px 16px 12px; border-left: 3px solid #9db7d3; background: #f3f7fb; font: 400 14.5px/1.45 var(--ui); }
+.daily-by { margin-bottom: 5px; color: var(--soft); font-size: 12.5px; }
+.daily-analysis dl { display: grid; gap: 8px; margin: 0; }
+.daily-analysis dt { color: var(--navy); font-weight: 650; }
+.daily-analysis dd { margin: 0; }
+.daily-analysis div + .daily-watch { padding-top: 7px; border-top: 1px solid #ccd9e6; }
+.daily-analysis .fine { margin-top: 7px; }
+
+.daily-more > h2 { padding: 7px 0 6px; border-top: 3px double var(--navy); color: var(--navy); font: 650 15px/1.3 var(--ui); }
+.daily-more ol { margin: 0; padding: 0; list-style: none; }
+.daily-more li:has(> .daily-story) { display: grid; grid-template-columns: 34px minmax(0, 1fr); padding: 14px 0 16px; border-top: 1px solid var(--line); }
+.daily-rank { color: var(--navy); font: 700 23px/1.1 var(--display); font-variant-numeric: lining-nums; }
+
+.daily-empty { padding: 26px 0; font-size: 18px; }
+.daily-empty p + p { margin-top: 8px; font: 400 14.5px/1.4 var(--ui); color: var(--soft); }
+.daily-foot { margin-top: 8px; padding-top: 12px; border-top: 1px solid #9ca3aa; color: var(--soft); font: 400 13px/1.5 var(--ui); }
+.daily-foot p { max-width: 100ch; }
+.daily-foot p + p { margin-top: 6px; }
+:is(.daily-foot, .daily-empty) a { color: #0b4eae; }
+
+/* On the page of all headlines */
+.daily-head + .intro { margin-top: 14px; }
+
+@media (max-width: 960px) {
+  .daily-story { grid-template-columns: minmax(0, 1fr); }
+  .daily-analysis { margin-top: 8px; }
+}
+@media (max-width: 860px) {
+  .page .daily-head h1 { font-size: 34px; }
+  .daily-account h2 { font-size: 29px; }
+  .daily-account h3 { font-size: 21px; }
+  .daily-more li:has(> .daily-story) { grid-template-columns: 26px minmax(0, 1fr); }
+}

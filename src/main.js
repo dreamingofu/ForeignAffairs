@@ -5,6 +5,7 @@ import '@fontsource-variable/noto-serif/wght-italic.css';
 import '@fontsource-variable/noto-sans';
 import './styles.css';
 import './intelligence/dashboard.css';
+import './intelligence/daily.css';
 import './context/context.css';
 import './watch/watch.css';
 import { parseDailyRoute } from './watch/push-client.js';
@@ -31,6 +32,8 @@ import { createMap, insetMarkup } from './map.js';
 import { buildIntelligence } from './intelligence/analysis.js';
 import { selectDevelopments, SHORT_LIST } from './intelligence/briefing-view.js';
 import { buildChanges } from './intelligence/changes.js';
+import { buildDaily } from './intelligence/daily.js';
+import { briefingTabs, dailyParts } from './intelligence/daily-view.js';
 import { assessEvidence } from './intelligence/evidence.js';
 import { tiesLink } from './intelligence/ties.js';
 import { isCurrent, lastSuccessfulCheck, renderIntelligenceDashboard } from './intelligence/view.js';
@@ -500,7 +503,7 @@ function renderBriefings(saved) {
   const events = saved ? state.saved : withLeadFirst(toStories(state.mode === 'live' ? state.live.items : demoEvents));
   const live = state.mode === 'live';
   paint($('#page'), {
-    head: html`<h1 tabindex="-1">${saved ? 'Saved stories' : 'Briefings'}</h1>
+    head: html`${saved ? html`<h1 tabindex="-1">Saved stories</h1>` : html`<div class="daily-head"><h1 tabindex="-1">All headlines</h1>${briefingTabs('all')}</div>`}
     <p class="intro">${saved ? 'Stories you saved on this device.' : live ? `Current headlines from ${inWords.format(sources.map((s) => s.name))}.` : 'Illustrative stories, each paired with a field guide.'}</p>`,
     status: !saved && live && liveStatus(),
     stories: html`${events.length ? html`<div class="briefings">${events.map((e) => html`<article>
@@ -512,6 +515,32 @@ function renderBriefings(saved) {
     : saved ? html`<p>Nothing saved yet. Open a story and choose the bookmark to keep it here.</p>` : ''}`,
   });
 }
+
+/** The shortlist of the last 24 hours. It only reads the headlines that are already here. */
+function renderDaily() {
+  const { live } = state;
+  const isLiveMode = state.mode === 'live';
+  const now = Date.now();
+  const loading = isLiveMode && !live.checkedAt;
+  paint($('#page'), dailyParts({
+    data: loading ? null : isLiveMode ? buildDaily(live.all, { now, sources: live.sources }) : buildDaily(demoEvents, { now, demo: true }),
+    mode: state.mode,
+    now,
+    sources: live.sources,
+    error: live.error,
+    message: isLiveMode ? liveMessage(live, updates.connection) : '',
+    loading,
+    refreshing: live.refreshing,
+    disclosed: intelligenceDisclosed,
+    save: saveButton,
+    credit: (story) => authorCredit(story) && html`<span>${authorCredit(story)}</span>`,
+    archive: archiveNote,
+    archiveState: live.archive,
+  }));
+}
+
+const isDaily = () => route().name === 'briefings' && route().id !== 'all';
+const renderBriefingsPage = () => (route().id === 'all' ? renderBriefings(false) : renderDaily());
 
 /** What changed is null in Demo and before the first answer. */
 function intelligenceChanges(data, now) {
@@ -599,6 +628,9 @@ function renderLearn(openTerm) {
 
 let shown = null;
 let listTop = 0; // Where the reader left the story list, for the way back from a guide.
+let dailyTop = 0; // The same for the Daily briefing.
+let dailyShown = false;
+let lastStory = '';
 const intelligenceExpanded = {};
 let intelligenceMethodologyOpen = false;
 let intelligenceSourcesOpen = false;
@@ -618,6 +650,9 @@ function render() {
   jumps?.close();
   jumps = null;
   if (shown === 'world' && view !== 'world') listTop = $('#updates').scrollTop;
+  if (dailyShown || view === 'world') dailyTop = view === 'guide' ? $('#page').scrollTop : 0;
+  const back = shown === 'guide' && isDaily(); // From a guide, the briefing opens where the reader left it.
+  dailyShown = isDaily();
   state.tour = -1;
   document.body.className = view;
   renderHeader();
@@ -633,17 +668,19 @@ function render() {
     focus = $('#content');
   } else if (view === 'guide') {
     renderGuide(event);
+    lastStory = id;
     const region = event.region ?? (event.place ? { focus: [event.place.lat, event.place.lng], zoom: 5.4 } : { focus: [20, 15], zoom: 2.4 });
     map.showGuide({ ...event, region });
     focus = $('#guide h1');
   } else {
-    if (name === 'briefings' || name === 'saved') renderBriefings(name === 'saved');
+    if (name === 'briefings') renderBriefingsPage();
+    else if (name === 'saved') renderBriefings(true);
     else if (name === 'intelligence') renderIntelligence();
     else renderLearn(id);
     const target = name === 'glossary' && ($(`#term-${CSS.escape(id || '-')}`) ?? $('#glossary-heading'));
-    $('#page').scrollTop = 0;
+    $('#page').scrollTop = back ? dailyTop : 0;
     target?.scrollIntoView?.({ block: 'center' });
-    focus = target || $('#page h1');
+    focus = target || (back && $(`#page :is(h2, h3) a[href="#/story/${CSS.escape(lastStory)}"]`)) || $('#page h1');
   }
   if (!first && !isWatchOverlay()) focus?.focus({ preventScroll: true });
   shown = view;
@@ -705,7 +742,7 @@ async function refreshNow() {
 function showLiveChange() {
   if (state.mode !== 'live') return;
   const { name } = route();
-  if (name === 'briefings') keepPlace($('#page'), () => renderBriefings(false));
+  if (name === 'briefings') keepPlace($('#page'), renderBriefingsPage);
   if (name === 'intelligence') refreshIntelligence();
   if (name !== 'map' || shown !== 'world') return; // The address can change just before the view does.
   updateWorldControls();
@@ -716,6 +753,7 @@ function setMode(mode) {
   if (mode === shownSource()) return;
   Object.assign(state, { mode, topic: '', severity: '', position: 1 });
   listTop = 0;
+  dailyTop = 0;
   store.write('meridian-mode', mode);
   watch.setMode(mode);
   followLive();
