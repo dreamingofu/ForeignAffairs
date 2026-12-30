@@ -119,6 +119,12 @@ If this Meridian server has background alerts enabled, **Manage** offers separat
 
 After opting in and syncing settings, **Send test alert** sends one generic test to this device only. No watchlist rules are required, and the alert contains no watchlist details. Meridian never sends test alerts automatically. Status separates push-service acceptance from browser confirmation. Confirmation means the browser reported displaying the alert, not that you saw it. To check manually, opt in, keep Manage open, click the button, and check the device notification and status. Automated tests never send alerts.
 
+## Intelligence
+
+The **Intelligence** link opens a Live editorial dashboard for 6, 24 or 48 hour publication windows. It ranks grouped reports into conflict escalation, emerging risks and diplomacy, and shows coverage counts, **Coverage by publication time**, and top place estimates. It is a reporting monitor. A demo mode label remains visible and points back to Live.
+
+The view lists each lane in rank order and links both to the Meridian story guide and safe publisher originals. The compact methodology explains grouping, severity estimates, official-source accounts and attribution wording cues. Source outages and stale data stay visible. It reports selected coverage, not confirmed incidents or changes over time.
+
 ## Country Intelligence
 
 `countries.html`, linked as Countries, has a searchable page for each country with history, ties, money and security. Some countries, such as Cuba and Iran, have researched, sourced timelines. The other pages use archived CIA World Factbook text. Details: [docs/country-intelligence.md](docs/country-intelligence.md).

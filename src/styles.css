@@ -54,6 +54,12 @@ svg { display: block; flex: none; }
 .saved-link { display: grid; place-items: center; width: 44px; height: 44px; margin: 0 -8px 0 12px; }
 .saved-link[aria-current] path { fill: currentColor; }
 
+/* Intelligence navigation shares the existing responsive header contract. */
+.pages.intelligence #page {
+  height: 100%;
+  overflow: hidden;
+}
+
 /* Layout */
 main { position: relative; min-height: 0; outline: none; }
 .world main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(380px, 32.35vw, 620px); }

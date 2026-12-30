@@ -4,6 +4,7 @@ import '@fontsource-variable/noto-serif';
 import '@fontsource-variable/noto-serif/wght-italic.css';
 import '@fontsource-variable/noto-sans';
 import './styles.css';
+import './intelligence/dashboard.css';
 import './context/context.css';
 import './watch/watch.css';
 import { parseDailyRoute } from './watch/push-client.js';
@@ -27,6 +28,8 @@ import { startingMode } from './lib/mode.js';
 import { compareCoverage, describeWording, latencyDetail } from './lib/provenance.js';
 import { keepPlace, paint } from './lib/redraw.js';
 import { createMap, insetMarkup } from './map.js';
+import { buildIntelligence } from './intelligence/analysis.js';
+import { renderIntelligenceDashboard } from './intelligence/view.js';
 
 const $ = (selector) => document.querySelector(selector);
 const LOAD_LIMIT = 30e3; // A silent server must not hold up later checks.
@@ -42,6 +45,7 @@ const store = {
 const state = {
   mode: startingMode(store.read('meridian-mode', null), location.search),
   hours: 24, topic: '', severity: '', query: '', position: 1, playing: false, tour: -1, satellite: false,
+  intelligenceHours: 24,
   saved: store.read('meridian-saved', []),
   // `items` is the current feed. `all` adds the archive, for the timeline, search and old links.
   live: { items: [], all: [], archive: takeArchive(), sources: [], status: null, checkedAt: null, error: null, refreshing: false },
@@ -59,7 +63,7 @@ const findEvent = (id) => demoEvents.find((e) => e.id === id) ?? liveStory(id) ?
 const isLive = (e) => e.id.startsWith('live-');
 const route = () => {
   const [name = '', id = ''] = location.hash.replace(/^#\/?/, '').split('/');
-  return { name: ['story', 'briefings', 'learn', 'glossary', 'saved'].includes(name) ? name : 'map', id };
+  return { name: ['story', 'briefings', 'intelligence', 'learn', 'glossary', 'saved'].includes(name) ? name : 'map', id };
 };
 const isWatchlist = () => location.hash.replace(/^#\/?/, '').split('/')[0] === 'watchlist';
 const isWatchOverlay = () => isWatchlist() || parseDailyRoute(location.hash).open;
@@ -157,7 +161,7 @@ function saveButton(e) {
 function shownSource() {
   const { name, id } = route();
   if (name === 'story') return id.startsWith('live-') ? 'live' : 'demo';
-  return name === 'map' || name === 'briefings' ? state.mode : null;
+  return name === 'map' || name === 'briefings' || name === 'intelligence' ? state.mode : null;
 }
 
 function renderHeader() {
@@ -174,10 +178,10 @@ function renderHeader() {
     <nav aria-label="Main">
       ${guide ? html`
         <details class="menu"><summary>Explore ${icons.down}</summary>
-          <div>${link('#/', 'World map')}${link('#/briefings', 'Briefings')}${link('countries.html', 'Country Intelligence')}${link('#/saved', 'Saved stories')}</div>
+          <div>${link('#/', 'World map')}${link('#/intelligence', 'Intelligence')}${link('#/briefings', 'Briefings')}${link('countries.html', 'Country Intelligence')}${link('#/saved', 'Saved stories')}</div>
         </details>
         ${link('#/learn', 'Field guides')}${link('#/glossary', 'Glossary')}`
-      : html`${link('#/', 'World map', name === 'map')}${link('#/briefings', 'Briefings', name === 'briefings')}${link('#/learn', 'Learn', name === 'learn' || name === 'glossary')}${link('countries.html', 'Countries')}`}
+      : html`${link('#/', 'World map', name === 'map')}${link('#/intelligence', 'Intelligence', name === 'intelligence')}${link('#/briefings', 'Briefings', name === 'briefings')}${link('#/learn', 'Learn', name === 'learn' || name === 'glossary')}${link('countries.html', 'Countries')}`}
     </nav>
     <div class="search" role="search">
       ${icons.search}
@@ -497,6 +501,31 @@ function renderBriefings(saved) {
   });
 }
 
+function renderIntelligence() {
+  const { live } = state;
+  const data = state.mode === 'live' && live.checkedAt
+    ? buildIntelligence(live.all, { now: Date.now(), hours: state.intelligenceHours, sources: live.sources })
+    : { total: 0, publishers: 0, official: 0, lanes: { conflict: [], risk: [], diplomacy: [] }, places: [], bins: Array(12).fill(0) };
+  const stale = live.sources.some((source) => source.stale);
+  const freshness = {
+    checkedAt: live.checkedAt,
+    error: live.error,
+    stale,
+    sources: live.sources,
+    loading: state.mode === 'live' && !live.checkedAt && !live.error,
+  };
+  $('#page').innerHTML = renderIntelligenceDashboard({
+    data,
+    mode: state.mode,
+    hours: state.intelligenceHours,
+    now: Date.now(),
+    refreshing: live.refreshing,
+    expanded: intelligenceExpanded,
+    freshness,
+    methodologyOpen: intelligenceMethodologyOpen,
+  });
+}
+
 function renderLearn(openTerm) {
   $('#page').innerHTML = html`
     <h1 tabindex="-1">Learn</h1>
@@ -517,6 +546,8 @@ function renderLearn(openTerm) {
 
 let shown = null;
 let listTop = 0; // Where the reader left the story list, for the way back from a guide.
+const intelligenceExpanded = {};
+let intelligenceMethodologyOpen = false;
 
 function render() {
   const { name, id } = route();
@@ -549,6 +580,7 @@ function render() {
     focus = $('#guide h1');
   } else {
     if (name === 'briefings' || name === 'saved') renderBriefings(name === 'saved');
+    else if (name === 'intelligence') renderIntelligence();
     else renderLearn(id);
     const target = name === 'glossary' && ($(`#term-${CSS.escape(id || '-')}`) ?? $('#glossary-heading'));
     $('#page').scrollTop = 0;
@@ -616,6 +648,7 @@ function showLiveChange() {
   if (state.mode !== 'live') return;
   const { name } = route();
   if (name === 'briefings') keepPlace($('#page'), () => renderBriefings(false));
+  if (name === 'intelligence') keepPlace($('#page'), renderIntelligence);
   if (name !== 'map' || shown !== 'world') return; // The address can change just before the view does.
   updateWorldControls();
   keepPlace($('#updates'), updateWorld);
@@ -628,7 +661,7 @@ function setMode(mode) {
   store.write('meridian-mode', mode);
   watch.setMode(mode);
   followLive();
-  if (['map', 'briefings'].includes(route().name)) render();
+  if (['map', 'briefings', 'intelligence'].includes(route().name)) render();
   else location.hash = '#/';
   $(`[data-mode="${mode}"]`)?.focus();
   announce(mode === 'live' ? 'Showing live headlines' : 'Showing illustrative demo stories');
@@ -672,6 +705,11 @@ function toggleSaved(id) {
 
 const actions = {
   mode: (el) => setMode(el.dataset.mode),
+  'intelligence-expanded': (el) => {
+    const key = el.dataset.intelligenceExpanded;
+    intelligenceExpanded[key] = !intelligenceExpanded[key];
+    keepPlace($('#page'), renderIntelligence);
+  },
   save: (el) => toggleSaved(el.dataset.id),
   'watch-open': () => watch.open(),
   play: togglePlay,
@@ -700,6 +738,12 @@ const actions = {
 
 document.addEventListener('click', (event) => {
   if (event.target.closest('a')) jumps?.save(); // The browser’s Back button then returns to this place.
+  const hoursButton = event.target.closest('[data-intelligence-hours]');
+  if (hoursButton) {
+    state.intelligenceHours = Number(hoursButton.dataset.intelligenceHours);
+    keepPlace($('#page'), renderIntelligence);
+    announce(`Intelligence publication window set to ${state.intelligenceHours} hours`);
+  }
   const el = event.target.closest('[data-action]');
   if (el) actions[el.dataset.action](el);
   if (!event.target.closest('.search')) $('#results').hidden = true;
@@ -707,6 +751,12 @@ document.addEventListener('click', (event) => {
   if (menu && !event.target.closest('.menu')) menu.open = false;
   if (event.target.closest('#results a')) { state.query = ''; $('#search').value = ''; $('#results').hidden = true; }
 });
+
+document.addEventListener('toggle', (event) => {
+  if (event.target.matches?.('.intel-methodology')) {
+    intelligenceMethodologyOpen = event.target.open;
+  }
+}, true);
 
 document.addEventListener('change', (event) => {
   const { filter } = event.target.dataset;
