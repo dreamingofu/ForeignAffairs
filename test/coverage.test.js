@@ -126,3 +126,100 @@ test('links are checked again before display, including in older bookmarks', () 
   assert.equal(safeLink('https://earthquake.usgs.gov/earthquakes/eventpage/us1', 'usgs'), 'https://earthquake.usgs.gov/earthquakes/eventpage/us1');
   for (const id of ['un', 'usgs']) for (const link of ['https://www.un.org/a', 'https://www.usgs.gov/a', 'https://news.un.org.evil.example/']) assert.equal(safeLink(link, id), null, link);
 });
+
+test('groups Spanish headlines for the same event and keeps unrelated ones apart', () => {
+  assert.ok(together(
+    article('bbc', 'Terremoto en Chile deja 12 muertos y decenas de heridos en Valparaíso'),
+    article('dw', 'Un terremoto en Chile deja 12 muertos y varios heridos en Valparaíso'),
+  ));
+  assert.ok(!together(
+    article('bbc', 'El gobierno anuncia nuevas medidas de seguridad tras protestas en Madrid'),
+    article('dw', 'El gobierno anuncia nuevas medidas de seguridad tras protestas en Lima'),
+  ));
+  assert.ok(!together(
+    article('bbc', 'Terremoto en Chile deja 12 muertos en la costa'),
+    article('dw', 'Terremoto en Japón deja 12 muertos en la costa'),
+  ));
+});
+
+test('ignores editorial prefixes and matches reversed tied places', () => {
+  assert.ok(together(
+    article('bbc', 'LIVE: Astronauts complete spacewalk to repair ISS cooling system'),
+    article('dw', 'Astronauts complete spacewalk to repair ISS cooling system'),
+  ));
+  assert.ok(together(
+    article('bbc', 'EN VIVO: Terremoto en Valparaíso deja daños en el puerto'),
+    article('dw', 'Terremoto en Valparaíso deja daños en el puerto'),
+  ));
+  assert.ok(together(
+    article('bbc', 'Pakistan and Iran reopen border crossing after talks'),
+    article('dw', 'Iran and Pakistan reopen border crossing after talks'),
+  ));
+});
+
+test('keeps different languages apart and keeps summary and place on coverage items', () => {
+  assert.ok(!together(
+    article('bbc', 'Chile earthquake Valparaíso hospital', { summary: 'Earthquake in Chile' }),
+    article('dw', 'Chile terremoto Valparaíso hospital', { summary: 'Un terremoto en Chile' }),
+  ));
+  const pool = groupCoverage([
+    article('bbc', 'Astronauts complete spacewalk to repair ISS cooling system', { summary: 'Crew fixed the loop.', author: 'Jane Doe', summaryTruncated: true }),
+    article('dw', 'Astronauts complete spacewalk to repair ISS cooling system', { summary: 'Two astronauts worked outside.', hoursAgo: 2 }),
+  ]);
+  const [story] = toStories(pool);
+  assert.equal(story.coverage[0].summary, 'Crew fixed the loop.');
+  assert.equal(story.coverage[0].author, 'Jane Doe');
+  assert.equal(story.coverage[0].summaryTruncated, true);
+  assert.equal(story.coverage[1].summary, 'Two astronauts worked outside.');
+});
+
+test('dedupes one canonical page with tracking params and keeps aliases for bookmarks', () => {
+  const a = article('bbc', 'Ferry sinks', { link: 'https://www.bbc.co.uk/news/1?at_medium=RSS&at_campaign=rss', hoursAgo: 40 });
+  const b = article('bbc', 'Ferry sinks off Crete, captain held', { link: 'https://www.bbc.co.uk/news/1#top' });
+  assert.ok(together(a, b));
+  const [story] = toStories(groupCoverage([a, b]));
+  assert.deepEqual(story.coverage.map((c) => c.id), [b.id]);
+  assert.deepEqual(story.aliases, [a.id]);
+  // Meaningful query params stay distinct.
+  assert.ok(!together(
+    article('un', 'Statement', { link: 'https://news.un.org/doc?id=1' }),
+    article('un', 'Statement', { link: 'https://news.un.org/doc?id=2' }),
+  ));
+  // Filtered older copy stays in its own coverage.
+  const pool = groupCoverage([
+    article('bbc', 'Ferry sinks', { link: 'https://www.bbc.co.uk/news/2', hoursAgo: 3 }),
+    article('bbc', 'Ferry sinks', { link: 'https://www.bbc.co.uk/news/2' }),
+  ]);
+  const [filtered] = toStories([pool[0]], pool);
+  assert.deepEqual(filtered.coverage.map((c) => c.id), [pool[0].id]);
+});
+
+test('matches spelling variants and keeps recurring briefings and Spanish filler apart', () => {
+  assert.ok(together(
+    article('bbc', 'Zelensky meets Tusk in Warsaw over airspace pact'),
+    article('dw', 'LIVE: Zelenskyy meets Tusk in Warsaw over airspace pact'),
+  ));
+  assert.ok(together(
+    article('france24', 'REPLAY: Guterres urges end to blockade of Port Sudan aid convoys'),
+    article('aljazeera', 'Guterres urges end to blockade of Port Sudan aid convoys'),
+  ));
+  for (const [a, b] of [
+    ['Russia-Ukraine war: List of key events, day 1,037', 'Russia-Ukraine war: List of key events, day 1,038'],
+    ['Department Press Briefing by Spokesperson Miller, December 28', 'Department Press Briefing by Spokesperson Miller, December 29'],
+    ['Rueda de prensa del portavoz Miller, 28 de diciembre', 'Rueda de prensa del portavoz Miller, 29 de diciembre'],
+  ]) {
+    assert.ok(!together(article('aljazeera', a), article('aljazeera', b)), a);
+  }
+  assert.ok(!together(
+    article('bbc', 'El presidente de Chile habla de la reforma de las pensiones en el Congreso'),
+    article('dw', 'El presidente de Chile habla de la crisis de los incendios en el sur'),
+  ));
+  assert.ok(together(
+    article('bbc', 'Terremoto en Chile derrumba el puente histórico de Valdivia'),
+    article('dw', 'Un terremoto derrumba el puente histórico de Valdivia, en Chile'),
+  ));
+  assert.ok(together(
+    article('bbc', 'Pakistan and Iran reopen Taftan border crossing after quarantine'),
+    article('dw', 'Iran: Taftan border crossing reopens after quarantine'),
+  ));
+});

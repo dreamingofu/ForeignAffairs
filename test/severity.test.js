@@ -101,3 +101,42 @@ test('an earlier year marks a past event, with grace just after New Year', () =>
   assert.equal(at('Forty people died in 2026', '2027-01-03'), 'high');
   assert.equal(at('Forty people died in 2026', '2027-06-03'), 'low');
 });
+
+test('Spanish headlines score severity and respect negation, denial and figurative wording', () => {
+  assert.equal(level('Terremoto en Chile deja 12 muertos'), 'high');
+  assert.equal(level('Un ataque ruso en Ucrania deja tres muertos'), 'high');
+  assert.equal(level('Inundaciones en España obligan a evacuar a cientos'), 'medium');
+  assert.equal(level('No hay muertos tras el terremoto en México'), 'medium');
+  assert.equal(level('Rusia niega un ataque contra un barco'), 'medium');
+  assert.equal(level('Huelga de maestros en Madrid cierra escuelas'), 'low');
+  assert.equal(level('Líderes en una guerra comercial'), 'low');
+  assert.equal(level('¿Podría estallar una guerra en la región?'), 'medium');
+  assert.equal(level('Opinión El ataque en el puerto fue un error'), 'medium');
+  assert.equal(level('Un niño muere en paz a los 93 años'), 'low');
+  assert.match(reasons('Terremoto en Chile deja 12 muertos'), /muertos|Terremoto/);
+});
+
+test('unconfirmed or disputed wording adds an uncertainty note without inferring verification', () => {
+  assert.match(reasons('Alleged attack kills five in border town'), /unconfirmed|disputed/i);
+  assert.match(reasons('Disputed reports of strikes on port'), /unconfirmed|disputed/i);
+  assert.match(reasons('Presunto ataque deja tres muertos en la capital'), /unconfirmed|disputed/i);
+});
+
+test('aftermath of old cases, drills and simulations do not rate high', () => {
+  for (const text of [
+    'Man jailed for killing 12 in market attack',
+    'Japan executes man who stabbed 19 people to death',
+    'Funeral held for commander killed in strike',
+    'Ex-general on trial over massacre',
+  ]) {
+    assert.equal(level(text), 'medium', text);
+  }
+  assert.match(reasons('Man jailed for killing 12 in market attack'), /court case, a sentence or a funeral/);
+  assert.equal(level('Attack kills 12 at funeral in Kabul'), 'high');
+  assert.equal(level('Strike kills 5 as court meets'), 'high');
+  assert.notEqual(level('Navy holds missile strike drill off Taiwan'), 'high');
+  assert.notEqual(level('Simulacro de terremoto en México'), 'high');
+  assert.equal(level('Al menos 5 personas murieron en un ataque en Kabul'), 'high');
+  assert.equal(level('Miles de personas huyen de los combates en Sudán'), 'medium');
+  assert.equal(level('El ferry encalló sin muertos ni heridos'), 'low');
+});

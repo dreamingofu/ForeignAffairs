@@ -1,0 +1,32 @@
+# Event analysis and provenance
+
+Meridian uses keyword heuristics to estimate locations, topics, severity, coverage groups, and wording cues. None of these estimates verify whether a report is true.
+
+## Default mode
+
+Live opens first on a bare visit with no stored preference. An explicit `?mode=demo` or `?mode=live` query parameter overrides the starting mode for that visit, and choosing Demo or Live in the header stores the choice for later visits.
+
+## Language and location cues
+
+`src/lib/language.js` detects Spanish headlines and summaries by common function words and news terms while excluding Portuguese, French, and Italian markers. `src/lib/estimate.js` uses English and Spanish place names from `src/data/gazetteer.js`, checks `WHO` patterns so nationalities naming a person or organization do not become the location, and avoids picking a single country when three or more headline places tie without a preposition.
+
+## Severity and topic heuristics
+
+`explainSeverity` and `estimateTopic` support both English and Spanish news wording, including figurative exclusions, negation, denial, prevention, past-event references, and background labels. When unconfirmed or disputed wording appears alongside a severity signal, Meridian adds a note rather than implying confirmation.
+
+## Grouping and deduplication
+
+`src/lib/coverage.js` normalizes editorial prefixes such as `LIVE` and `EN VIVO`, keeps Spanish and English stopwords separate, prevents cross-language grouping, and allows reversed tied places (`Pakistan and Iran` and `Iran and Pakistan`) to match. Grouped entries retain `summary`, `place`, and timestamps so coverage comparison can inspect differences without claiming corroboration.
+
+## Source provenance and detection timing
+
+`src/lib/provenance.js` marks four kinds of cues from feed wording and source roles without inferring truth.
+
+- **Disputed wording** marks denials, rejections, contradictions, and unconfirmed language while excluding access denials, court appeal rejections, ceasefire offer rejections, and disputed territory phrases.
+- **Reported claim** marks attribution and allegation terms such as `claims`, `alleges`, `according to`, `según`, and `afirma`.
+- **Quotes official** marks news reporting that cites statements from ministries, spokespeople, or government bodies without implying the officials published the article.
+- **Official statement** is reserved for sources that carry a `role` in `src/data/sources.js`.
+
+Death toll comparison requires explicit death wording after verbs such as `deja` so injured, displaced, or legislative counts (`kills 3 proposals`) are never treated as deaths.
+
+When `/api/news/status` provides measured `sources[].latency`, Meridian shows median publication-to-detection timing inside unobtrusive expandable source details. When no new timed items have been observed in the current run, Meridian states that delay is not measured yet.
