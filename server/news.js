@@ -8,6 +8,9 @@ import { estimateLocation, estimateSeverity, estimateTopic, matchTerm } from '..
 const TIMEOUT = 10e3;
 const HEARTBEAT = 20e3;
 const UNREAD_LIMIT = 64 * 1024;
+const STREAM_LIMIT = 64;
+const STREAM_RETRY = 60; // Seconds.
+const ANSWER_AGE = 5e3; // Without a feed result, an answer changes only as archived articles expire or another server writes.
 const SUMMARY_LENGTH = 300;
 
 const parser = new XMLParser({ isArray: (name) => name === 'item' || name === 'category', parseTagValue: false, htmlEntities: true });
@@ -170,6 +173,7 @@ export function createNewsService({ fetch = globalThis.fetch, now = () => Date.n
   const watchedSince = new Map(); // When each source first loaded in this run.
   let saved = true;
   let sightings = null; // Read for the status at most once per feed result.
+  let answer = null; // The current news, encoded once for every page that asks.
   let startedAt = null;
   let stopped = false;
 
@@ -187,6 +191,7 @@ export function createNewsService({ fetch = globalThis.fetch, now = () => Date.n
   }
 
   function onResult(observed) {
+    answer = null; // First, because subscribers make every page ask again.
     for (const { id, lastSuccessAt } of readers.map((r) => r.describe())) {
       if (lastSuccessAt !== null && !watchedSince.has(id)) watchedSince.set(id, lastSuccessAt);
     }
@@ -206,6 +211,13 @@ export function createNewsService({ fetch = globalThis.fetch, now = () => Date.n
     if (stopped) return { archiveItems: [], archiveSince: null, archiveError: true }; // Reading would open the file again.
     const stored = archive.read(items, now());
     return { archiveItems: stored.items, archiveSince: stored.since, archiveError: !saved || !stored.ok };
+  }
+
+  function current() {
+    const results = readers.map((r) => r.read());
+    const loaded = results.some((r) => r.status.fetchedAt !== null);
+    const items = results.flatMap((r) => r.items);
+    return { status: loaded ? 200 : 502, body: { items, sources: results.map((r) => r.status), ...readArchive(items) } };
   }
 
   /**
@@ -244,6 +256,7 @@ export function createNewsService({ fetch = globalThis.fetch, now = () => Date.n
     stop() {
       if (stopped) return;
       stopped = true;
+      answer = null;
       for (const reader of readers) reader.stop();
       if (unsaved.size) save(null);
       archive?.close();
@@ -256,10 +269,19 @@ export function createNewsService({ fetch = globalThis.fetch, now = () => Date.n
     async get() {
       start();
       await ready.promise;
-      const results = readers.map((r) => r.read());
-      const loaded = results.some((r) => r.status.fetchedAt !== null);
-      const items = results.flatMap((r) => r.items);
-      return { status: loaded ? 200 : 502, body: { items, sources: results.map((r) => r.status), ...readArchive(items) } };
+      return current();
+    },
+
+    /** The same as `get`, with the body as JSON bytes. Reading the archive is slow, so callers share one answer until the next feed result. */
+    async getEncoded() {
+      start();
+      await ready.promise;
+      const time = now();
+      if (!answer || Math.abs(time - answer.at) >= ANSWER_AGE) { // The clock can also be set back.
+        const { status, body } = current();
+        answer = { at: time, status, body: Buffer.from(JSON.stringify(body)) };
+      }
+      return answer;
     },
 
     /** Calls `change` after every feed result, good or bad, and `close` when the service stops. Returns how to leave. */
@@ -277,16 +299,17 @@ function refused(request, response) {
   return true;
 }
 
+/** `body` is JSON text or bytes. */
 function sendJson(response, status, body) {
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-  response.end(JSON.stringify(body));
+  response.end(body);
 }
 
 /** `GET /api/news` */
 export function newsHandler(service) {
   return async (request, response) => {
     if (refused(request, response)) return;
-    const { status, body } = await service.get();
+    const { status, body } = await service.getEncoded();
     sendJson(response, status, body);
   };
 }
@@ -294,19 +317,26 @@ export function newsHandler(service) {
 /** `GET /api/news/status` */
 export function statusHandler(service) {
   return (request, response) => {
-    if (!refused(request, response)) sendJson(response, 200, service.status());
+    if (!refused(request, response)) sendJson(response, 200, JSON.stringify(service.status()));
   };
 }
 
 /** `GET /api/news/stream`: server-sent events that say when to read `/api/news` again. They carry no news themselves. */
 export function streamHandler(service) {
+  const open = new Set();
   return (request, response) => {
     if (refused(request, response)) return;
+    if (open.size >= STREAM_LIMIT) { // The page then checks the news on a timer, and tries the stream again later.
+      response.writeHead(503, { 'Retry-After': String(STREAM_RETRY), 'Cache-Control': 'no-store' }).end();
+      return;
+    }
+    open.add(response);
     // A page that stopped reading is dropped. Its browser reconnects if it is still there.
     const send = (text) => (response.writableLength > UNREAD_LIMIT ? response.destroy() : response.write(text));
     const heartbeat = setInterval(() => send(': heartbeat\n\n'), HEARTBEAT);
     let leave = () => {};
     response.on('close', () => {
+      open.delete(response);
       clearInterval(heartbeat);
       leave();
     });
