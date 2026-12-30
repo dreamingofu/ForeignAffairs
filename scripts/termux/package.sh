@@ -24,6 +24,7 @@ mkdir -p "$release/src" "$release/scripts"
 cp -R dist server package.json package-lock.json "$release/"
 cp -R src/data src/lib "$release/src/"
 cp -R scripts/termux "$release/scripts/"
+cp scripts/backup.mjs "$release/scripts/"
 (cd "$release" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
 
 # Compiled modules from this computer would not load on Android.
