@@ -19,8 +19,8 @@ function health(request, response) {
   response.end(body);
 }
 
-/** The production server: the built site in `root` and the news of `service`, which is collected while the server listens. */
-export function createApp({ service, root }) {
+/** The production server: the built site in `root`, news of `service`, and optional Web Push controller. */
+export function createApp({ service, root, push = null }) {
   const news = newsHandler(service);
   const stream = streamHandler(service);
   const status = statusHandler(service);
@@ -32,6 +32,7 @@ export function createApp({ service, root }) {
       if (path === '/api/news') return await news(request, response);
       if (path === '/api/news/stream') return stream(request, response);
       if (path === '/api/news/status') return status(request, response);
+      if (path === '/api/push' && push) return await push.handle(request, response);
       const file = normalize(join(root, path === '/' ? 'index.html' : path));
       if (!file.startsWith(root + sep) || !(await stat(file)).isFile()) throw new Error('not found');
       response.writeHead(200, {
@@ -45,12 +46,16 @@ export function createApp({ service, root }) {
       response.end('Not found');
     }
   });
-  server.once('listening', service.start);
+  server.once('listening', () => {
+    service.start();
+    push?.start();
+  });
 
   return {
     server,
-    /** The news stops first, because an open stream would keep the server from closing. */
+    /** Push and news stop first, because an open stream would keep the server from closing. */
     shutdown() {
+      push?.stop();
       service.stop();
       server.close();
       server.closeAllConnections();

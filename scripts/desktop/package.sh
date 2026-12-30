@@ -33,9 +33,15 @@ npm ci --no-audit --no-fund
 npm run build
 
 release=$work/$name
-mkdir -p "$release/src" "$release/scripts/desktop" "$release/licenses"
+mkdir -p "$release/src/watch" "$release/src/context" "$release/src/layers" "$release/src/countries" "$release/scripts/desktop" "$release/licenses"
 cp -R dist server package.json package-lock.json "$release/"
 cp -R src/data src/lib "$release/src/"
+cp src/watch/engine.js src/watch/prefs.js "$release/src/watch/"
+if [ -f src/watch/briefing.js ]; then cp src/watch/briefing.js "$release/src/watch/"; fi
+cp src/context/actors.js "$release/src/context/"
+cp src/layers/lib.js "$release/src/layers/"
+cp src/countries/directory.json "$release/src/countries/"
+cp scripts/enable-push.mjs "$release/scripts/"
 cp scripts/desktop/host.js scripts/desktop/start.js "$release/scripts/desktop/"
 awk '{ printf "%s\r\n", $0 }' scripts/desktop/start.cmd > "$release/Start Meridian.cmd"
 awk '{ printf "%s\r\n", $0 }' scripts/desktop/NOTICES.txt > "$release/NOTICES.txt"
@@ -50,15 +56,16 @@ for font in noto-sans noto-serif source-serif-4; do cp "node_modules/@fontsource
 # Only for development, or already part of dist.
 rm -r server/vite.js node_modules/leaflet node_modules/@fontsource-variable
 
-# NOTICES.txt has the licence of the one package that comes without a file.
-find node_modules -name package.json -not -path '*/@nodable/entities/*' | while read -r file; do
-  [ -f "${file%package.json}LICENSE" ] || fail "${file%/package.json} has no LICENSE."
+# NOTICES.txt has the licences of packages that come without a file.
+find node_modules -name package.json -not -path '*/@nodable/entities/*' -not -path '*/http_ece/*' | while read -r file; do
+  dir=${file%package.json}
+  [ -f "${dir}LICENSE" ] || [ -f "${dir}LICENSE.txt" ] || [ -f "${dir}license.md" ] || fail "${dir} has no LICENSE."
 done
 
 # Compiled modules from this computer would not load on another system.
 if find . -name '*.node' | grep .; then fail "The release contains compiled modules."; fi
 # Fails here, not on the other computer, when the server needs a file that is not packed.
-node --input-type=module -e "for (const file of ['server/app.js', 'server/archive.js', 'server/config.js', 'scripts/desktop/host.js']) await import('./' + file)"
+node --input-type=module -e "for (const file of ['server/app.js', 'server/archive.js', 'server/config.js', 'server/push.js', 'scripts/desktop/host.js']) await import('./' + file)"
 
 cd "$work"
 zip -qrX "$output/$zip" "$name"
