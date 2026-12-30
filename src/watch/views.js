@@ -137,7 +137,7 @@ export function renderDialogShell({ prefs, alerts, currentMatches, directory, qu
   <div class="watch-drawer-body">
     <div class="watch-scope" data-watch-slot="scope">
       <p><strong>${prefs.paused ? 'Alerts paused.' : describeRules(prefs, directory)}</strong></p>
-      <p class="watch-hint">Choose India and Sanctions to see only sanctions stories about India. This watchlist stays in your browser. Keep Live open for alerts on reports from the past two hours.</p>
+      <p class="watch-hint">This watchlist stays in your browser. Keep Live open for alerts on reports from the past two hours.</p>
     </div>
 
     <div id="watch-panel-feed" role="tabpanel" aria-labelledby="watch-tab-feed" ${tab === 'feed' ? '' : raw('hidden')}>
@@ -151,6 +151,7 @@ export function renderDialogShell({ prefs, alerts, currentMatches, directory, qu
     </div>
 
     <div id="watch-panel-manage" role="tabpanel" aria-labelledby="watch-tab-manage" ${tab === 'manage' ? '' : raw('hidden')}>
+      <p class="watch-hint">A story matches any picked country, or any picked subject. When both groups are set, it must match both.</p>
       <section class="watch-section" aria-labelledby="watch-countries-heading">
         <div class="watch-section-head">
           <h2 id="watch-countries-heading">Countries</h2>
@@ -200,9 +201,10 @@ export function renderDialogShell({ prefs, alerts, currentMatches, directory, qu
 }
 
 export function renderToastCard(alert) {
+  const source = alert.story.source ? byline(alert.story.source) : '';
   return html`<div class="watch-toast" data-watch-toast="${alert.story.id}" role="status">
     <div class="watch-toast-head">
-      <span class="watch-toast-kicker"><i class="dot high" aria-hidden="true"></i> High severity (estimated)</span>
+      <span class="watch-toast-kicker"><i class="dot high" aria-hidden="true"></i> ${source ? `${source} · ` : ''}High severity (estimated)</span>
       <button type="button" class="watch-toast-close" data-watch-toast-dismiss="${alert.story.id}" aria-label="Dismiss notification">${icons.close}</button>
     </div>
     <a class="watch-toast-link" href="#/story/${alert.story.id}" data-watch-toast-open="${alert.story.id}">${alert.story.title}</a>
