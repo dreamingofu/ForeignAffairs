@@ -1,0 +1,211 @@
+// Escaped html`` templates for the Watchlist header trigger, drawer dialog and transient toasts.
+import { byline } from '../data/sources.js';
+import { icons } from '../icons.js';
+import { eventTime, timeAgo } from '../lib/events.js';
+import { html, raw } from '../lib/html.js';
+import { SUBJECTS } from '../layers/lib.js';
+import { alertBadgeText, describeRules, filterCountries, hasRules, unreadCount } from './state.js';
+
+const bellIcon = raw('<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/></svg>');
+
+export function watchHeaderButton({ unread, paused }) {
+  const badge = alertBadgeText(unread);
+  const label = unread > 0
+    ? `Watchlist, ${unread} unread ${unread === 1 ? 'alert' : 'alerts'}`
+    : paused ? 'Watchlist, alerts paused' : 'Watchlist';
+  return html`<button type="button" class="watch-trigger ${paused ? 'is-paused' : ''}" id="watch-open" data-action="watch-open" aria-haspopup="dialog" aria-controls="watch-dialog" aria-label="${label}" title="${label}">${bellIcon}${badge && html`<span class="watch-badge" aria-hidden="true">${badge}</span>`}</button>`;
+}
+
+const reasonChips = (reasons) => reasons?.length > 0 && html`<ul class="watch-reasons" aria-label="Matched because">${reasons.map((r) => html`<li>${r}</li>`)}</ul>`;
+
+const storyMeta = (story, now) => {
+  const parts = [];
+  if (story.source) parts.push(byline(story.source));
+  const at = eventTime(story);
+  if (at !== null && !story.dateOnly) parts.push(timeAgo(at, now));
+  return parts.join(' · ');
+};
+
+export function renderAlertsSlot({ alerts, mode }) {
+  const unread = unreadCount(alerts);
+  return html`<div class="watch-section-head">
+    <h2>Alerts</h2>
+    <div class="watch-head-actions">
+      <button type="button" class="watch-link-btn" data-watch-action="mark-all-read" ${unread === 0 ? raw('disabled') : ''}>Mark all read</button>
+      ${alerts.length > 0 && html`<button type="button" class="watch-link-btn" data-watch-action="clear-alerts">Clear</button>`}
+    </div>
+  </div>
+  ${alerts.length === 0
+    ? html`<p class="watch-empty">${mode === 'live'
+      ? 'No alerts yet. New matching Live reports published in the past two hours appear here after the first check.'
+      : 'Demo stories never raise alerts. Switch to Live news to receive alerts.'}</p>`
+    : html`<ul class="watch-list">${alerts.map((a) => html`<li class="watch-item ${a.read ? 'is-read' : 'is-unread'}">
+      <div class="watch-item-main">
+        <a class="watch-story-link" href="#/story/${a.story.id}" data-watch-open-story="${a.story.id}">
+          <i class="dot ${a.story.severity ?? 'unrated'}" aria-hidden="true"></i>
+          <span>${a.story.title}</span>
+        </a>
+        <div class="watch-item-meta">${storyMeta(a.story, Date.now())}</div>
+        ${reasonChips(a.reasons)}
+      </div>
+      ${!a.read && html`<button type="button" class="watch-mark-read" data-watch-action="mark-read" data-watch-id="${a.story.id}" aria-label="Mark alert read">Read</button>`}
+    </li>`)}</ul>`}`;
+}
+
+export function renderMatchesSlot({ currentMatches, prefs, mode, liveLoaded }) {
+  const rulesSet = hasRules(prefs);
+  return html`<div class="watch-section-head">
+    <h2>Current matches <span class="watch-count">${mode === 'live' ? currentMatches.length : 0}</span></h2>
+  </div>
+  ${mode !== 'live'
+    ? html`<p class="watch-empty">Switch to Live news to see stories matching your watchlist.</p>`
+    : !rulesSet
+      ? html`<p class="watch-empty">Choose a country or subject below to start matching live headlines.</p>`
+      : !liveLoaded
+        ? html`<p class="watch-empty">Waiting for the live feed to answer.</p>`
+        : currentMatches.length === 0
+          ? html`<p class="watch-empty">No current live headlines match these rules.</p>`
+          : html`<ul class="watch-list">${currentMatches.map((m) => html`<li class="watch-item">
+            <div class="watch-item-main">
+              <a class="watch-story-link" href="#/story/${m.story.id}" data-watch-open-story="${m.story.id}">
+                <i class="dot ${m.story.severity ?? 'unrated'}" aria-hidden="true"></i>
+                <span>${m.story.title}</span>
+              </a>
+              <div class="watch-item-meta">${storyMeta(m.story, Date.now())}</div>
+              ${reasonChips(m.reasons)}
+            </div>
+          </li>`)}</ul>`}`;
+}
+
+export function renderCountryChips(prefs, directory) {
+  if (!prefs.countries.length) {
+    return html`<p class="watch-hint">No countries selected yet.</p>`;
+  }
+  return html`<ul class="watch-chips" aria-label="Watched countries">${prefs.countries.map((slug) => {
+    const name = directory.find((c) => c.slug === slug)?.name ?? slug;
+    return html`<li><button type="button" class="watch-chip" data-watch-remove-country="${slug}" aria-label="Remove ${name}">${name} <span aria-hidden="true">×</span></button></li>`;
+  })}</ul>`;
+}
+
+export function renderCountryOptions(directory, query, selected) {
+  if (!String(query ?? '').trim()) return '';
+  const results = filterCountries(directory, query, selected, 8);
+  if (!results.length) {
+    return html`<p class="watch-hint">No matching countries left to add.</p>`;
+  }
+  return html`<ul class="watch-country-results" aria-label="Add a country">${results.map((c) => html`<li><button type="button" data-watch-add-country="${c.slug}"><span>${c.name}</span><small>${c.region}</small></button></li>`)}</ul>`;
+}
+
+function desktopHelp(permission, desktopOn) {
+  if (permission === 'unsupported') return 'Browser notifications are not supported here. In-app alerts still work while a Live tab stays open.';
+  if (permission === 'denied') return 'Blocked by browser settings. In-app alerts still work while a Live tab stays open.';
+  if (desktopOn && permission === 'granted') return 'Enabled while a Live Meridian tab stays open, including in the background. No alerts arrive when all tabs are closed.';
+  return 'Optional. Requests browser permission only when you turn this on. Saved only in this browser, with no alerts when all tabs are closed.';
+}
+
+export function renderDesktopControl(prefs, permission) {
+  const disabled = permission === 'unsupported' || permission === 'denied';
+  const checked = Boolean(prefs.desktop && permission === 'granted');
+  return html`<label class="watch-toggle">
+    <input type="checkbox" data-watch-desktop ${checked ? raw('checked') : ''} ${disabled ? raw('disabled') : ''} />
+    <span>Desktop notifications</span>
+  </label>
+  <p class="watch-hint">${desktopHelp(permission, checked)}</p>`;
+}
+
+export function renderDialogShell({ prefs, alerts, currentMatches, directory, query, mode, liveLoaded, permission, activeTab = 'feed' }) {
+  const unread = unreadCount(alerts);
+  const ruleCount = prefs.countries.length + prefs.subjects.length;
+  const tab = activeTab === 'manage' ? 'manage' : 'feed';
+  return html`<div class="watch-drawer-head">
+    <div class="watch-title-group">
+      <h1 id="watch-title">Watchlist</h1>
+    </div>
+    <div class="watch-head-controls">
+      <button type="button" class="watch-pause-btn" data-watch-action="toggle-pause" aria-pressed="${String(prefs.paused)}">${prefs.paused ? 'Resume' : 'Pause'}</button>
+      <button type="button" class="watch-close-btn" data-watch-action="close" aria-label="Close watchlist">${icons.close}</button>
+    </div>
+  </div>
+  <div class="watch-tabs" role="tablist" aria-label="Watchlist views">
+    <button type="button" role="tab" id="watch-tab-feed" class="watch-tab" data-watch-tab="feed" aria-controls="watch-panel-feed" aria-selected="${String(tab === 'feed')}" aria-label="${unread > 0 ? `Feed, ${unread} unread` : 'Feed'}" tabindex="${tab === 'feed' ? '0' : '-1'}">
+      Feed ${unread > 0 && html`<span class="watch-tab-badge" data-watch-slot="tab-unread" aria-hidden="true">${unread}</span>`}
+    </button>
+    <button type="button" role="tab" id="watch-tab-manage" class="watch-tab" data-watch-tab="manage" aria-controls="watch-panel-manage" aria-selected="${String(tab === 'manage')}" tabindex="${tab === 'manage' ? '0' : '-1'}">
+      Manage ${ruleCount > 0 && html`<span class="watch-tab-count" data-watch-slot="tab-rules">${ruleCount}</span>`}
+    </button>
+  </div>
+  <div class="watch-drawer-body">
+    <div class="watch-scope" data-watch-slot="scope">
+      <p><strong>${prefs.paused ? 'Alerts paused.' : describeRules(prefs, directory)}</strong></p>
+      <p class="watch-hint">Choose India and Sanctions to see only sanctions stories about India. This watchlist stays in your browser. Keep Live open for alerts on reports from the past two hours.</p>
+    </div>
+
+    <div id="watch-panel-feed" role="tabpanel" aria-labelledby="watch-tab-feed" ${tab === 'feed' ? '' : raw('hidden')}>
+      <section class="watch-section" data-watch-slot="alerts" aria-label="Watchlist alerts">
+        ${renderAlertsSlot({ alerts, mode })}
+      </section>
+
+      <section class="watch-section" data-watch-slot="matches" aria-label="Current live matches">
+        ${renderMatchesSlot({ currentMatches, prefs, mode, liveLoaded })}
+      </section>
+    </div>
+
+    <div id="watch-panel-manage" role="tabpanel" aria-labelledby="watch-tab-manage" ${tab === 'manage' ? '' : raw('hidden')}>
+      <section class="watch-section" aria-labelledby="watch-countries-heading">
+        <div class="watch-section-head">
+          <h2 id="watch-countries-heading">Countries</h2>
+        </div>
+        <div data-watch-slot="country-chips">${renderCountryChips(prefs, directory)}</div>
+        <div class="watch-country-search">
+          <label class="sr-only" for="watch-country-input">Search countries to watch</label>
+          <input id="watch-country-input" type="search" autocomplete="off" value="${query}" placeholder="Type a country name to add" />
+        </div>
+        <div data-watch-slot="country-options">${renderCountryOptions(directory, query, prefs.countries)}</div>
+      </section>
+
+      <section class="watch-section" aria-labelledby="watch-subjects-heading">
+        <div class="watch-section-head">
+          <h2 id="watch-subjects-heading">Subjects</h2>
+        </div>
+        <ul class="watch-subjects">${Object.entries(SUBJECTS).map(([key, { label, covers }]) => html`<li>
+          <label title="${covers}">
+            <input type="checkbox" data-watch-subject="${key}" ${prefs.subjects.includes(key) ? raw('checked') : ''} />
+            <span>${label}</span>
+          </label>
+        </li>`)}</ul>
+      </section>
+
+      <section class="watch-section" aria-labelledby="watch-settings-heading">
+        <div class="watch-section-head">
+          <h2 id="watch-settings-heading">Alert settings</h2>
+        </div>
+        <div class="watch-field">
+          <label for="watch-level">Alert severity</label>
+          <select id="watch-level" data-watch-level>
+            <option value="high" ${prefs.level === 'high' ? raw('selected') : ''}>High only</option>
+            <option value="medium" ${prefs.level === 'medium' ? raw('selected') : ''}>Medium and high</option>
+            <option value="all" ${prefs.level === 'all' ? raw('selected') : ''}>All severities</option>
+          </select>
+          <p class="watch-hint">Severity applies to alerts only. All matching stories stay visible in Current matches.</p>
+        </div>
+        <div class="watch-field" data-watch-slot="desktop">
+          ${renderDesktopControl(prefs, permission)}
+        </div>
+        <div class="watch-footer-actions">
+          <button type="button" class="watch-link-btn" data-watch-action="clear-rules" ${hasRules(prefs) ? '' : raw('disabled')}>Clear all rules</button>
+        </div>
+      </section>
+    </div>
+  </div>`;
+}
+
+export function renderToastCard(alert) {
+  return html`<div class="watch-toast" data-watch-toast="${alert.story.id}" role="status">
+    <div class="watch-toast-head">
+      <span class="watch-toast-kicker"><i class="dot high" aria-hidden="true"></i> High severity (estimated)</span>
+      <button type="button" class="watch-toast-close" data-watch-toast-dismiss="${alert.story.id}" aria-label="Dismiss notification">${icons.close}</button>
+    </div>
+    <a class="watch-toast-link" href="#/story/${alert.story.id}" data-watch-toast-open="${alert.story.id}">${alert.story.title}</a>
+    ${alert.reasons?.length > 0 && html`<p class="watch-toast-why">${alert.reasons.join(', ')}</p>`}
+  </div>`;
+}

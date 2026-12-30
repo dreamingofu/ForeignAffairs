@@ -5,6 +5,8 @@ import '@fontsource-variable/noto-serif/wght-italic.css';
 import '@fontsource-variable/noto-sans';
 import './styles.css';
 import './context/context.css';
+import './watch/watch.css';
+import { createWatch } from './watch/ui.js';
 import { archiveSummary, combine, inWindow, preferCurrent, splitStories, takeArchive } from './context/archive.js';
 import { followSections } from './context/jumps.js';
 import { whyView } from './context/why.js';
@@ -58,7 +60,17 @@ const route = () => {
   const [name = '', id = ''] = location.hash.replace(/^#\/?/, '').split('/');
   return { name: ['story', 'briefings', 'learn', 'glossary', 'saved'].includes(name) ? name : 'map', id };
 };
+const isWatchlist = () => location.hash.replace(/^#\/?/, '').split('/')[0] === 'watchlist';
 const announce = (text) => { $('#announcer').textContent = text; };
+const watch = createWatch({
+  directory,
+  onAnnounce: announce,
+  onKeepAliveChange: () => followLive(),
+  onClose: () => {
+    if (isWatchlist()) history.replaceState(history.state, '', `${location.pathname}${location.search}#/`);
+  },
+  onOpenStory: (id) => { location.hash = `#/story/${id}`; },
+});
 
 const map = createMap($('#stage'), {
   onOpen: (id) => { location.hash = `#/story/${id}`; },
@@ -168,9 +180,10 @@ function renderHeader() {
     <div class="search" role="search">
       ${icons.search}
       <input id="search" type="search" autocomplete="off" value="${state.query}" aria-label="Search stories, places and terms"
-        placeholder="${innerWidth <= 860 ? 'Search' : guide ? 'Search Meridian' : 'Search the world, topics, or places'}" />
+        placeholder="${innerWidth <= 860 ? 'Search' : innerWidth <= 1400 || guide ? 'Search Meridian' : 'Search the world, topics, or places'}" />
       <div class="results" id="results" hidden></div>
     </div>
+    ${watch.headerButton()}
     <a class="saved-link" href="#/saved" aria-label="Saved stories" title="Saved stories" ${name === 'saved' ? raw('aria-current="page"') : ''}>${icons.bookmark}</a>`;
 }
 
@@ -540,15 +553,16 @@ function render() {
     target?.scrollIntoView?.({ block: 'center' });
     focus = target || $('#page h1');
   }
-  if (!first) focus?.focus({ preventScroll: true });
+  if (!first && !isWatchlist()) focus?.focus({ preventScroll: true });
   shown = view;
+  if (view === 'world' && isWatchlist()) watch.open();
 }
 
 /* ---------- Live news ---------- */
 
 const updates = createLiveUpdates({ url: '/api/news/stream', load: loadLive, onConnection: showLiveChange });
-/** Live news is followed only while it can be seen. */
-const followLive = () => updates.set(state.mode === 'live' && !document.hidden);
+/** Live news is followed while visible, or in the background when opted into desktop watchlist alerts. */
+const followLive = () => updates.set(state.mode === 'live' && (!document.hidden || watch.shouldKeepAlive()));
 
 async function loadStatus() {
   try {
@@ -578,6 +592,7 @@ async function loadLive() {
   live.checkedAt = Date.now();
   if (route().name === 'story' && !$('#guide h1')) render();
   showLiveChange();
+  watch.updateLive(live.items, { mode: state.mode, liveLoaded: !live.error, sources: live.sources });
 }
 
 /** The reader's own refresh. Only this one shows that it is working. */
@@ -607,6 +622,7 @@ function setMode(mode) {
   Object.assign(state, { mode, topic: '', severity: '', position: 1 });
   listTop = 0;
   store.write('meridian-mode', mode);
+  watch.setMode(mode);
   followLive();
   if (['map', 'briefings'].includes(route().name)) render();
   else location.hash = '#/';
@@ -653,6 +669,7 @@ function toggleSaved(id) {
 const actions = {
   mode: (el) => setMode(el.dataset.mode),
   save: (el) => toggleSaved(el.dataset.id),
+  'watch-open': () => watch.open(),
   play: togglePlay,
   refresh: refreshNow,
   jump: (el) => jumps?.to(el.dataset.jump),
@@ -748,6 +765,7 @@ setInterval(() => {
 document.addEventListener('visibilitychange', followLive);
 addEventListener('online', updates.retry);
 
+watch.setMode(state.mode);
 render();
 followLive();
 if (state.mode !== 'live' && route().id.startsWith('live-')) updates.refresh(); // A link to a live story, opened from Demo.

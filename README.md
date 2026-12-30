@@ -107,6 +107,14 @@ The server keeps the reports it has seen for seven days, so the timeline can rep
 
 To add a source, add an entry to `src/data/sources.js`. It must be RSS 2.0, Atom, or the USGS GeoJSON format with `format: 'geojson'`. The file explains the other options.
 
+## Watchlist
+
+Open the bell icon beside Saved stories, or visit `./?mode=live#/watchlist`, to follow countries and subjects in Live news.
+
+Choose countries, subjects or both. Choose India and Sanctions to see only sanctions stories about India. The **Feed** tab shows current matches and alerts, while **Manage** holds countries, subjects, severity threshold, pause state and optional browser notifications.
+
+Keep Live open for alerts on reports published within the past two hours. Demo stories, archived reports, stale sources, undated entries and date-only items stay silent. This watchlist stays in your browser with no accounts and no alerts when all Meridian tabs are closed.
+
 ## Country Intelligence
 
 `countries.html`, linked as Countries, has a searchable page for each country with history, ties, money and security. Some countries, such as Cuba and Iran, have researched, sourced timelines. The other pages use archived CIA World Factbook text. Details: [docs/country-intelligence.md](docs/country-intelligence.md).
