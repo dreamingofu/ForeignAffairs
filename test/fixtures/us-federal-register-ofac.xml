@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>Federal Register Documents published on or after 11/29/2026 and from Foreign Assets Control Office</title>
+    <link>https://www.federalregister.gov/api/v1/documents.rss?conditions[agencies][]=foreign-assets-control-office</link>
+    <pubDate>Tue, 29 Dec 2026 05:00:00 GMT</pubDate>
+    <description>The documents in this feed originate from FederalRegister.gov which displays an unofficial web version of the daily Federal Register. The official electronic version in PDF format is also available as a link from the FederalRegister.gov website. For more information, please see https://www.federalregister.gov/reader-aids/policy/legal-status.</description>
+<item>
+      <title>Notice of OFAC Sanctions Actions</title>
+      <link>https://www.federalregister.gov/documents/2026/12/29/2026-26457/notice-of-ofac-sanctions-actions</link>
+      <description>The U.S. Department of the Treasury&amp;#39;s Office of Foreign Assets Control (OFAC) is publishing the names of one or more persons whose property and interests in property have been unblocked and who have been removed from the Specially Designated Nationals and Blocked Persons List (SDN List).</description>
+      <pubDate>Tue, 29 Dec 2026 05:00:00 GMT</pubDate>
+      <guid>https://www.federalregister.gov/documents/2026/12/29/2026-26457/notice-of-ofac-sanctions-actions</guid>
+      <dc:creator>Treasury Department, Foreign Assets Control Office</dc:creator>
+    </item>
+<item>
+      <title>Notice of OFAC Sanctions Actions</title>
+      <link>https://www.federalregister.gov/documents/2026/12/28/2026-26296/notice-of-ofac-sanctions-actions</link>
+      <description>The U.S. Department of the Treasury&amp;#39;s Office of Foreign Assets Control (OFAC) is publishing the names of one or more persons whose property and interests in property have been unblocked and who have been removed from the Specially Designated Nationals and Blocked Persons List (SDN List).</description>
+      <pubDate>Mon, 28 Dec 2026 05:00:00 GMT</pubDate>
+      <guid>https://www.federalregister.gov/documents/2026/12/28/2026-26296/notice-of-ofac-sanctions-actions</guid>
+      <dc:creator>Treasury Department, Foreign Assets Control Office</dc:creator>
+    </item>
+</channel>
+</rss>

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DEFAULT_BASE, judgeStatus, main, readOptions } from '../scripts/monitor.mjs';
 import { createNewsService } from '../server/news.js';
+import { sources } from '../src/data/sources.js';
 
 // Nothing here uses the network or a real clock: requests, time and pauses are all replaced.
 const NOW = Date.parse('2026-12-29T12:00:00Z');
@@ -285,6 +286,12 @@ test('GitHub gets one annotation per problem, and only there', async () => {
   assert.equal(r.output.match(/^::error /gm).length, 1);
   assert.equal(r.output.match(/^::warning /gm).length, 1);
   assert.doesNotMatch((await run([], routes)).output, /^::/m);
+});
+
+test('one missed answer of the slowest feed does not count as an outage', () => {
+  const longest = Math.max(...sources.map((s) => s.minWait ?? 0));
+  const missed = source('slow', { lastAttemptAt: NOW, lastSuccessAt: NOW - 2 * longest, nextDueAt: NOW + longest, consecutiveFailures: 1 });
+  assert.equal(judge(status({ sources: [source('one'), missed] })).level, 'DEGRADED');
 });
 
 test('the monitor understands what this version of Meridian really answers', async (t) => {

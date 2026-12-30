@@ -62,11 +62,12 @@ async function checkNews(origin, feeds) {
   assert.match(response.headers.get('content-type'), /application\/json/);
   const body = await response.json();
   assert.deepEqual(Object.keys(body), ['items', 'sources', 'archiveItems', 'archiveSince', 'archiveError']);
-  assert.deepEqual(body.items.map((i) => i.title), ['From bbc', 'From aljazeera', 'From dw', 'From un']);
+  assert.deepEqual(body.items.map((i) => i.title), ['From bbc', 'From aljazeera', 'From dw', 'From un', 'From mundo', 'From globalvoices', 'From eucouncil', 'From fcdo', 'From ofac']);
   await Promise.all([1, 2, 3].map(() => fetch(`${origin}/api/news`).then((r) => r.text())));
   const status = await (await fetch(`${origin}/api/news/status`)).json();
   assert.deepEqual([status.collector.state, status.sources.map((s) => [s.id, s.items, s.lastSuccessAt !== null])], ['running', [
     ['bbc', 1, true], ['aljazeera', 1, true], ['dw', 1, true], ['france24', 0, false], ['un', 1, true], ['usgs', 0, true],
+    ['mundo', 1, true], ['globalvoices', 1, true], ['eucouncil', 1, true], ['fcdo', 1, true], ['ofac', 1, true],
   ]]);
   assert.equal(feeds.calls, sources.length, 'pages cause no feed requests');
 }

@@ -12,9 +12,9 @@ const STREAM_LIMIT = 64;
 const STREAM_RETRY = 60; // Seconds.
 const ANSWER_AGE = 5e3; // Without a feed result, an answer changes only as archived articles expire or another server writes.
 const SUMMARY_LENGTH = 300;
-const DAY = 24 * 3600e3;
 
 const parser = new XMLParser({ isArray: (name) => name === 'item' || name === 'category', parseTagValue: false, htmlEntities: true });
+const atomParser = new XMLParser({ isArray: (name) => name === 'entry' || name === 'link', parseTagValue: false, htmlEntities: true, ignoreAttributes: false, attributeNamePrefix: '@' });
 const text = (value) => String(value?.['#text'] ?? value ?? '').replace(/\s+/g, ' ').trim();
 
 const named = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
@@ -27,11 +27,40 @@ const shorten = (value) => (value.length <= SUMMARY_LENGTH ? value : `${value.sl
 /** The BBC key has no prefix, because existing bookmarks use it. */
 const articleId = (source, key) => `live-${createHash('sha1').update(source.id === 'bbc' ? key : `${source.id}:${key}`).digest('hex').slice(0, 12)}`;
 
+/** The entries of an Atom feed in the form of RSS items. Atom keeps addresses in attributes. */
+function readAtom(xml) {
+  const content = (value) => (typeof value === 'object' ? value?.['#text'] : value); // An object holds attributes, such as type="html".
+  return (atomParser.parse(xml)?.feed?.entry ?? []).map((entry) => ({
+    title: content(entry.title),
+    description: content(entry.summary),
+    link: entry.link?.find((l) => (l['@rel'] ?? 'alternate') === 'alternate')?.['@href'],
+    pubDate: entry.updated,
+  }));
+}
+
+/** The items of an RSS or Atom feed, or null when it is neither. */
+function readItems(xml) {
+  const { rss, feed } = parser.parse(xml) ?? {};
+  if (feed) return readAtom(xml);
+  return rss?.channel ? rss.channel.item ?? [] : null;
+}
+
+/** When an item was published. Some feeds give a fixed hour for a day without a time. It becomes noon UTC of the day they name, marked `dateOnly`. */
+function readTime(value, { placeholderTime }) {
+  const written = text(value);
+  const dateOnly = placeholderTime?.test(written) ?? false;
+  const time = Date.parse(dateOnly ? written.replace(/\d\d:\d\d:\d\d.*$/, '12:00:00Z') : written);
+  return Number.isNaN(time) ? { publishedAt: null } : { publishedAt: time, ...(dateOnly && { dateOnly }) };
+}
+
+/** "US$7 billion" is an amount and not a place. */
+const withoutDollars = (value) => value.replaceAll('US$', '$');
+
 export function parseFeed(xml, source) {
-  const channel = parser.parse(xml)?.rss?.channel;
-  if (!channel) throw new Error('The response was not a readable RSS feed');
+  const listed = readItems(xml);
+  if (!listed) throw new Error('The response was not a readable RSS feed');
   const seen = new Set();
-  return (channel.item ?? []).flatMap((item) => {
+  return listed.flatMap((item) => {
     const title = plain(item.title);
     const guid = text(item.guid);
     const link = (source.guidLinks && safeLink(guid, source.id)) || safeLink(text(item.link), source.id);
@@ -39,8 +68,7 @@ export function parseFeed(xml, source) {
     const id = articleId(source, guid || link);
     if (seen.has(id) || seen.has(link)) return [];
     seen.add(id).add(link);
-    const summary = shorten(plain(item.description));
-    const time = Date.parse(text(item.pubDate));
+    const summary = source.headlinesOnly ? '' : shorten(plain(item.description));
     const { level, matched } = estimateSeverity(`${title} ${summary}`);
     return [{
       id,
@@ -48,9 +76,8 @@ export function parseFeed(xml, source) {
       title,
       summary,
       link,
-      publishedAt: Number.isNaN(time) ? null : time,
-      ...(source.noonDates && time % DAY === DAY / 2 && { dateOnly: true }),
-      place: estimateLocation(title, summary),
+      ...readTime(item.pubDate ?? item['a10:updated'], source), // The EU Council uses the Atom element.
+      place: estimateLocation(withoutDollars(title), withoutDollars(summary)),
       severity: level,
       severityMatch: matched,
       topic: estimateTopic(`${title} ${summary}`),
