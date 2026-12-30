@@ -69,7 +69,7 @@ function picker(data, requested) {
     </nav>
     ${changed && html`<p class="history-note is-changed">The dates in the address are not available as a pair. Showing ${editionNames(data)} instead.</p>`}
     ${subject && !data.timeline && html`<p class="history-note is-changed">The subject in the address is not known, so no timeline is shown.${data.subjects?.length > 0 && ' Choose one above.'}</p>`}
-    <p class="history-note">The number beside each day counts the matching stories still held. A plus sign marks a partial record, so there may have been more.${data.subjects?.length > 0 && ' The number beside a subject adds up its stories from all seven days. A story reported on two days counts on both.'}</p>`;
+    <p class="history-note">The number beside each day counts the matching stories on all subjects that are still held${data.timeline && `, not only those on ${data.timeline.name}`}. A plus sign marks a partial record, so there may have been more.${data.subjects?.length > 0 && ' The number beside a subject adds up its stories from all seven days. A story reported on two days counts on both.'}</p>`;
 }
 
 /* ---------- Editions ---------- */

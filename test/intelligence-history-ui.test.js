@@ -207,6 +207,11 @@ test('the archive offers every subject as a link that keeps both dates', () => {
   for (const href of dates) assert.match(href, /\/sanctions$/, 'other dates keep the subject');
 });
 
+test('the number beside a day is said to cover all subjects, also while one is chosen', () => {
+  assert.match(words(subjectPage().picker), /number beside each day counts the matching stories on all subjects that are still held, not only those on Sanctions\./);
+  assert.match(words(page().picker), /number beside each day counts the matching stories on all subjects that are still held\./);
+});
+
 test('each of the seven days reads as counted, partial, zero or unavailable', () => {
   const { subject } = subjectPage();
   const days = dayParts(subject).map(words);

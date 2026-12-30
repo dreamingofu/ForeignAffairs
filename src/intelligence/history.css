@@ -29,12 +29,13 @@
 .subject-date strong { color: var(--ink); font-weight: 600; }
 .subject-day.is-unknown .subject-date strong { color: var(--soft); }
 .subject-date p + p { margin-top: 4px; }
+.subject-date .history-partial { display: inline-block; white-space: nowrap; } /* Moves to the next line as a whole. */
 .subject-pair { display: inline-block; padding: 3px 0; color: #0b4eae; text-decoration-thickness: 1px; }
 .subject-pair[aria-current] { color: var(--navy); font-weight: 650; }
 .subject-gap { max-width: 78ch; color: var(--soft); font: 400 14px/1.45 var(--ui); }
 .subject-gap + .subject-stories { margin-top: 7px; }
 .subject-stories > li + li, .subject-more .subject-stories { margin-top: 10px; }
-.subject-stories h4 { color: var(--ink); font: 700 18px/1.25 var(--display); letter-spacing: -0.008em; text-wrap: pretty; overflow-wrap: anywhere; }
+.subject-stories h4 { margin: 0; color: var(--ink); font: 700 18px/1.25 var(--display); letter-spacing: -0.008em; text-wrap: pretty; overflow-wrap: anywhere; }
 .subject-stories h4 a { text-decoration: none; }
 .subject-stories h4 a:hover { text-decoration: underline; text-decoration-thickness: 2px; }
 .subject-stories .daily-sources { margin-top: 3px; }
