@@ -114,11 +114,29 @@ export function renderDesktopControl(prefs, permission) {
   <p class="watch-hint">${desktopHelp(permission, checked)}</p>`;
 }
 
-export function renderPushControls({ pushConfig, pushAvailability, pushStatus, pushBusy, prefs }) {
+export function renderPushControls({
+  pushConfig,
+  pushAvailability,
+  pushStatus,
+  pushBusy,
+  pushTestStatus,
+  pushTestBusy = false,
+  permission = 'default',
+  prefs,
+}) {
   const cfg = pushConfig ?? { token: '', breaking: false, daily: false, time: DEFAULT_TIME, zone: defaultZone() };
   const avail = pushAvailability ?? { available: true, reason: 'idle', message: '' };
-  const canToggle = !pushBusy && (avail.available || cfg.breaking || cfg.daily);
+  const canToggle = !pushBusy && !pushTestBusy && (avail.available || cfg.breaking || cfg.daily);
   const hasActive = Boolean(cfg.breaking || cfg.daily);
+  const optedIn = Boolean(cfg.token && hasActive && !cfg.pendingDelete);
+  const testUnavailable = prefs?.paused
+    ? 'Unpause the watchlist to test background delivery.'
+    : cfg.pendingSync || !cfg.syncedAt
+      ? 'Background alert settings must finish syncing before a test can be sent.'
+      : permission !== 'granted'
+        ? 'Allow notifications in browser settings before testing. Meridian will not prompt you.'
+        : '';
+  const testStatusText = pushTestStatus?.message || testUnavailable;
   const statusText = pushStatus?.message || (!avail.available ? avail.message : '');
   const statusError = Boolean(pushStatus?.error || (!avail.available && avail.reason !== 'idle' && avail.reason !== 'checking'));
   const pauseNote = prefs?.paused || !hasRules(prefs ?? { countries: [], subjects: [] })
@@ -137,14 +155,19 @@ export function renderPushControls({ pushConfig, pushAvailability, pushStatus, p
     <div class="watch-push-schedule">
       <div>
         <label for="watch-push-time">Daily alert time</label>
-        <input id="watch-push-time" type="time" data-watch-push-time value="${cfg.time}" ${pushBusy ? raw('disabled') : ''} />
+        <input id="watch-push-time" type="time" data-watch-push-time value="${cfg.time}" ${pushBusy || pushTestBusy ? raw('disabled') : ''} />
       </div>
       <div class="watch-push-zone" aria-label="Detected time zone">${cfg.zone}</div>
     </div>
     <p class="watch-push-consent">Turning on either option sends your browser push subscription, watchlist rules, schedule and time zone to this Meridian server. Notification text may appear on your lock screen. A random device key stays in this browser so you can update or remove this device.${pauseNote}</p>
     ${statusText && html`<p class="watch-push-status ${statusError ? 'is-error' : ''}" role="status" aria-live="polite">${statusText}</p>`}
+    ${optedIn && html`<div class="watch-push-test">
+      ${testStatusText && html`<p class="watch-push-status ${pushTestStatus?.error ? 'is-error' : ''}" role="status" aria-live="polite">${testStatusText}</p>`}
+      <button type="button" class="watch-push-test-button" data-watch-action="push-test" ${pushBusy || pushTestBusy || testUnavailable ? raw('disabled') : ''}>${pushTestBusy ? 'Sending test alert…' : 'Send test alert'}</button>
+      <p class="watch-push-test-hint">Sends one generic alert to this device. No watchlist rules are needed, and browser confirmation does not mean you saw it.</p>
+    </div>`}
     ${(hasActive || cfg.token) && html`<div class="watch-push-actions">
-      <button type="button" class="watch-push-remove" data-watch-action="push-remove" ${pushBusy ? raw('disabled') : ''}>Remove this device</button>
+      <button type="button" class="watch-push-remove" data-watch-action="push-remove" ${pushBusy || pushTestBusy ? raw('disabled') : ''}>Remove this device</button>
     </div>`}
   </div>`;
 }
@@ -171,6 +194,8 @@ export function renderDialogShell({
   pushAvailability = null,
   pushStatus = null,
   pushBusy = false,
+  pushTestStatus = null,
+  pushTestBusy = false,
 }) {
   const unread = unreadCount(alerts);
   const ruleCount = prefs.countries.length + prefs.subjects.length;
@@ -258,7 +283,7 @@ export function renderDialogShell({
           ${renderDesktopControl(prefs, permission)}
         </div>
         <div class="watch-field" data-watch-slot="push">
-          ${renderPushControls({ pushConfig, pushAvailability, pushStatus, pushBusy, prefs })}
+          ${renderPushControls({ pushConfig, pushAvailability, pushStatus, pushBusy, pushTestStatus, pushTestBusy, permission, prefs })}
         </div>
         <div class="watch-footer-actions">
           <button type="button" class="watch-link-btn" data-watch-action="clear-rules" ${hasRules(prefs) ? '' : raw('disabled')}>Clear all rules</button>

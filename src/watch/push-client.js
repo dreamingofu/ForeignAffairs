@@ -1,5 +1,6 @@
 // Opt-in Web Push client for Meridian. Browser-generated token persisted locally; never logs secrets.
 import { desktopStatus } from './state.js';
+import { STORAGE_KEY as WATCH_STORAGE_KEY, readPrefs } from './prefs.js';
 
 export const PUSH_STORAGE_KEY = 'meridian.push.v1';
 export const DEFAULT_TIME = '08:00';
@@ -10,8 +11,11 @@ const TIME_RE = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const MIN_DAILY_TS = Date.UTC(2020, 0, 1);
 const MAX_DAILY_FUTURE_MS = 24 * 3600e3;
 const WORKER_ACTIVATE_TIMEOUT_MS = 10e3;
+const TEST_WORKER_UPDATE_TIMEOUT_MS = 5e3;
+const TEST_REQUEST_TIMEOUT_MS = 15e3;
 
 let syncChain = Promise.resolve();
+const pendingTestAlerts = new Map();
 
 function safeStorage() {
   try {
@@ -217,12 +221,16 @@ function waitForActiveWorker(reg, timeoutMs = WORKER_ACTIVATE_TIMEOUT_MS) {
   if (!reg) return Promise.reject(new Error('No service worker registration'));
   if (reg.active?.state === 'activated') return Promise.resolve(reg);
   const worker = reg.installing ?? reg.waiting ?? reg.active;
-  if (!worker || typeof worker.addEventListener !== 'function') {
-    return Promise.reject(new Error('Service worker has no active worker'));
-  }
-  if (worker.state === 'activated') return Promise.resolve(reg);
-  if (worker.state === 'redundant') return Promise.reject(new Error('Service worker failed to activate'));
+  if (!worker) return Promise.reject(new Error('Service worker has no active worker'));
+  return waitForWorkerActivation(worker, timeoutMs, true).then(() => reg);
+}
 
+function waitForWorkerActivation(worker, timeoutMs, requireListener = false) {
+  if (worker.state === 'activated') return Promise.resolve();
+  if (worker.state === 'redundant') return Promise.reject(new Error('Service worker became redundant'));
+  if (typeof worker.addEventListener !== 'function') {
+    return requireListener ? Promise.reject(new Error('Service worker cannot report activation')) : Promise.resolve();
+  }
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       worker.removeEventListener?.('statechange', onChange);
@@ -232,7 +240,7 @@ function waitForActiveWorker(reg, timeoutMs = WORKER_ACTIVATE_TIMEOUT_MS) {
       if (worker.state === 'activated') {
         clearTimeout(timer);
         worker.removeEventListener?.('statechange', onChange);
-        resolve(reg);
+        resolve();
       } else if (worker.state === 'redundant') {
         clearTimeout(timer);
         worker.removeEventListener?.('statechange', onChange);
@@ -241,6 +249,25 @@ function waitForActiveWorker(reg, timeoutMs = WORKER_ACTIVATE_TIMEOUT_MS) {
     };
     worker.addEventListener('statechange', onChange);
   });
+}
+
+async function updateExistingWorker(registration, timeoutMs) {
+  if (typeof registration?.update !== 'function') return;
+  let timer;
+  try {
+    await Promise.race([
+      registration.update(),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Service worker update timed out')), timeoutMs);
+      }),
+    ]);
+    const worker = registration.installing ?? registration.waiting;
+    if (worker) await waitForWorkerActivation(worker, timeoutMs);
+  } catch {
+    // The existing subscription remains usable even if an update is unavailable.
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function getRegistration(navigatorObj, registerIfMissing) {
@@ -552,5 +579,182 @@ export function removePushDevice({
       fetchFn,
       successMessage: 'This device was removed from background alerts.',
     });
+  });
+}
+
+export function cancelPendingPushTestAlerts() {
+  for (const pending of pendingTestAlerts.values()) pending.cleanup();
+}
+
+function testAlertFailure(status, retryAfter) {
+  if (status === 401) return 'This device key was not accepted. Re-enable background alerts for this device.';
+  if (status === 403) return 'Send a test alert from this Meridian site so the request has the correct origin.';
+  if (status === 404) return 'This device registration was not found. Re-enable background alerts for this device.';
+  if (status === 409) return 'The watchlist is paused. Unpause it before sending a test alert.';
+  if (status === 410) return 'This device registration has expired. Remove it and enable background alerts again.';
+  if (status === 429) {
+    const retry = retryAfter
+      ? /^\d+$/.test(retryAfter) ? ` Try again in ${retryAfter} seconds.` : ` Try again after ${retryAfter}.`
+      : ' Wait before trying again.';
+    return `The test alert is on cooldown.${retry}`;
+  }
+  if (status === 502 || status === 503) return 'The Meridian push service is temporarily unavailable. Try again later.';
+  return 'Meridian could not send a test alert. Try again later.';
+}
+
+function randomTestId(cryptoObj) {
+  if (typeof cryptoObj?.getRandomValues !== 'function') {
+    throw new Error('Secure random generator unavailable');
+  }
+  const bytes = new Uint8Array(16);
+  cryptoObj.getRandomValues(bytes);
+  return [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * Sends a deliberate generic test only through the current, synced device subscription.
+ * `onAcknowledged` means the service worker resolved showNotification, not that a person saw it.
+ */
+export function sendPushTestAlert({
+  prefs,
+  getPrefs = () => prefs,
+  storage = safeStorage(),
+  navigatorObj = globalThis.navigator,
+  NotificationCtor = globalThis.Notification,
+  fetchFn = globalThis.fetch,
+  cryptoObj = globalThis.crypto,
+  ackTimeoutMs = 30_000,
+  workerUpdateTimeoutMs = TEST_WORKER_UPDATE_TIMEOUT_MS,
+  requestTimeoutMs = TEST_REQUEST_TIMEOUT_MS,
+  onAcknowledged = () => {},
+  onAcknowledgementTimeout = () => {},
+} = {}) {
+  return runSerialized(async () => {
+    const config = readPushConfig(storage);
+    let currentPrefs = getPrefs?.() ?? prefs;
+    try {
+      if (storage?.getItem(WATCH_STORAGE_KEY)) currentPrefs = readPrefs(storage);
+    } catch {
+      // The in-memory prefs remain authoritative when browser storage is blocked.
+    }
+    if (!config.token || (!config.breaking && !config.daily) || config.pendingDelete) {
+      return { ok: false, accepted: false, acknowledged: false, message: 'This device is not opted in to background alerts.' };
+    }
+    if (config.pendingSync || !config.syncedAt) {
+      return { ok: false, accepted: false, acknowledged: false, message: 'Background alert settings must finish syncing before a test can be sent.' };
+    }
+    if (currentPrefs?.paused) {
+      return { ok: false, accepted: false, acknowledged: false, message: 'Unpause the watchlist before sending a test alert.' };
+    }
+    if (NotificationCtor?.permission !== 'granted') {
+      return { ok: false, accepted: false, acknowledged: false, message: 'Allow notifications in browser settings before sending a test alert. Meridian will not prompt you.' };
+    }
+    if (navigatorObj?.onLine === false) {
+      return { ok: false, accepted: false, acknowledged: false, message: 'Reconnect before sending a test alert.' };
+    }
+    if (typeof fetchFn !== 'function') {
+      return { ok: false, accepted: false, acknowledged: false, message: 'The Meridian push service is unavailable right now.' };
+    }
+    const sw = navigatorObj?.serviceWorker;
+    if (typeof sw?.getRegistration !== 'function' || typeof sw.addEventListener !== 'function') {
+      return { ok: false, accepted: false, acknowledged: false, message: 'This browser cannot receive background alerts on this device.' };
+    }
+
+    try {
+      const registration = await getRegistration(navigatorObj, false);
+      const subscription = await registration?.pushManager?.getSubscription?.();
+      if (!subscription) {
+        return { ok: false, accepted: false, acknowledged: false, message: 'This browser subscription is unavailable. Re-enable background alerts on this device.' };
+      }
+      await updateExistingWorker(registration, workerUpdateTimeoutMs);
+    } catch {
+      return { ok: false, accepted: false, acknowledged: false, message: 'Could not check this device subscription. Try again later.' };
+    }
+
+    let id;
+    try {
+      id = randomTestId(cryptoObj);
+    } catch {
+      return { ok: false, accepted: false, acknowledged: false, message: 'This browser could not create a secure test request.' };
+    }
+    if (pendingTestAlerts.has(id)) {
+      return { ok: false, accepted: false, acknowledged: false, message: 'Could not create a unique test request. Try again.' };
+    }
+
+    const pending = { acknowledged: false, cleanup: () => {} };
+    const listener = (event) => {
+      const data = event?.data;
+      if (data?.type !== 'meridian-test-shown' || data.id !== id || pending.acknowledged) return;
+      const origin = event.origin;
+      const localOrigin = globalThis.location?.origin;
+      if (typeof origin === 'string' && origin && localOrigin && origin !== localOrigin) return;
+      pending.acknowledged = true;
+      pending.cleanup();
+      onAcknowledged(id);
+    };
+    const timer = setTimeout(() => {
+      const timedOut = !pending.acknowledged;
+      pending.cleanup();
+      if (timedOut) onAcknowledgementTimeout(id);
+    }, ackTimeoutMs);
+    timer.unref?.();
+    pending.cleanup = () => {
+      clearTimeout(timer);
+      sw.removeEventListener?.('message', listener);
+      pendingTestAlerts.delete(id);
+    };
+    pendingTestAlerts.set(id, pending);
+    sw.addEventListener('message', listener);
+
+    let requestTimer;
+    const controller = typeof globalThis.AbortController === 'function' ? new AbortController() : null;
+    try {
+      const request = fetchFn('/api/push/test', {
+        method: 'POST',
+        mode: 'same-origin',
+        credentials: 'same-origin',
+        headers: {
+          Authorization: `Bearer ${config.token}`,
+          'X-Meridian-Test': id,
+        },
+        ...(controller && { signal: controller.signal }),
+      });
+      const timeout = new Promise((_, reject) => {
+        requestTimer = setTimeout(() => {
+          controller?.abort();
+          reject(new Error('Test alert request timed out'));
+        }, requestTimeoutMs);
+      });
+      const response = await Promise.race([request, timeout]);
+      clearTimeout(requestTimer);
+      const retryAfter = response.headers?.get?.('Retry-After') ?? null;
+      if (response.status === 202) {
+        return {
+          ok: true,
+          accepted: true,
+          acknowledged: pending.acknowledged,
+          id,
+          message: 'The push provider accepted the test alert.',
+        };
+      }
+      pending.cleanup();
+      return {
+        ok: false,
+        accepted: false,
+        acknowledged: pending.acknowledged,
+        status: response.status,
+        retryAfter,
+        message: testAlertFailure(response.status, retryAfter),
+      };
+    } catch {
+      clearTimeout(requestTimer);
+      pending.cleanup();
+      return {
+        ok: false,
+        accepted: false,
+        acknowledged: pending.acknowledged,
+        message: 'The test alert request timed out or the Meridian push service could not be reached. Try again later.',
+      };
+    }
   });
 }

@@ -40,13 +40,29 @@ self.addEventListener('push', (event) => {
   const body = typeof payload.body === 'string' ? payload.body : '';
   const tag = typeof payload.tag === 'string' && payload.tag ? payload.tag : 'meridian-watch';
   const url = safeSameOriginUrl(payload.url, self.location.origin);
+  const testMatch = /^meridian-test-([0-9a-f]{32})$/.exec(tag);
 
   event.waitUntil(
-    self.registration.showNotification(title, {
-      body,
-      tag,
-      data: { url },
-    }),
+    (async () => {
+      await self.registration.showNotification(title, {
+        body,
+        tag,
+        data: { url },
+      });
+      if (!testMatch) return;
+      const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      for (const client of clients) {
+        let sameOrigin = false;
+        try {
+          sameOrigin = new URL(client.url).origin === self.location.origin;
+        } catch {
+          sameOrigin = false;
+        }
+        if (sameOrigin && typeof client.postMessage === 'function') {
+          client.postMessage({ type: 'meridian-test-shown', id: testMatch[1] });
+        }
+      }
+    })(),
   );
 });
 
