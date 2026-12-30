@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { XMLParser } from 'fast-xml-parser';
 import { RETENTION } from './archive.js';
+import { createEditions } from './editions.js';
 import { afterFailure, afterSuccess, readHeaders } from './schedule.js';
 import { safeLink, sources } from '../src/data/sources.js';
 import { estimateLocation, estimateSeverity, estimateTopic, matchTerm } from '../src/lib/estimate.js';
@@ -257,6 +258,7 @@ function summarize(delays) {
  */
 export function createNewsService({ fetch = globalThis.fetch, now = () => Date.now(), archive = null } = {}) {
   const readers = sources.map((source) => createSource(source, { fetch, now, onResult }));
+  const editions = archive?.saveEdition ? createEditions(archive) : null;
   const subscribers = new Set();
   const unsaved = new Map(); // Sightings the archive has not accepted yet, by article id.
   const ready = Promise.withResolvers();
@@ -286,6 +288,8 @@ export function createNewsService({ fetch = globalThis.fetch, now = () => Date.n
       if (lastSuccessAt !== null && !watchedSince.has(id)) watchedSince.set(id, lastSuccessAt);
     }
     save(observed);
+    // Every attempt on a locked file blocks the server, so one per result is enough. An edition that is due waits for the next.
+    if (saved) editions?.update({ observed, now: now(), startedAt, statuses: () => readers.map((r) => r.read().status), read: () => current().body });
     if (readers.some((r) => r.read().status.fetchedAt !== null) || readers.every((r) => r.answered())) ready.resolve();
     for (const { change } of subscribers) change();
   }
@@ -299,16 +303,28 @@ export function createNewsService({ fetch = globalThis.fetch, now = () => Date.n
   /** `loaded` holds the sources whose feed has been read in this run. */
   function readArchive(items, loaded) {
     if (!archive) return { archiveItems: [], archiveSince: null, archiveError: false };
-    if (stopped) return { archiveItems: [], archiveSince: null, archiveError: true }; // Reading would open the file again.
+    const unknown = { mark: null, error: true };
+    if (stopped) return { archiveItems: [], archiveSince: null, archiveError: true, ...(editions && { editions: unknown }) }; // Reading would open the file again.
     const stored = archive.read(items, now());
-    const withdrawn = new Set(sources.filter((s) => s.complete && loaded.has(s.id)).map((s) => s.id));
-    return { archiveItems: stored.items.filter((i) => !withdrawn.has(i.source)), archiveSince: stored.since, archiveError: !saved || !stored.ok };
+    const withdrawn = completeSources(loaded);
+    return {
+      archiveItems: stored.items.filter((i) => !withdrawn.has(i.source)), archiveSince: stored.since, archiveError: !saved || !stored.ok,
+      // Pages read the editions themselves only when the mark is a new one.
+      ...(editions && { editions: stored.ok ? editions.describe(now(), saved) : unknown }),
+    };
+  }
+
+  /** Sources that have been read and list everything they stand by. What is missing from them was withdrawn or revised. */
+  const completeSources = (loaded) => new Set(sources.filter((s) => s.complete && loaded.has(s.id)).map((s) => s.id));
+
+  function held() {
+    const results = readers.map((r) => r.read());
+    const loaded = new Set(results.filter((r) => r.status.fetchedAt !== null).map((r) => r.status.id));
+    return { results, loaded, items: results.flatMap((r) => r.items) };
   }
 
   function current() {
-    const results = readers.map((r) => r.read());
-    const loaded = new Set(results.filter((r) => r.status.fetchedAt !== null).map((r) => r.status.id));
-    const items = results.flatMap((r) => r.items);
+    const { results, loaded, items } = held();
     return { status: loaded.size ? 200 : 502, body: { items, sources: results.map((r) => r.status), ...readArchive(items, loaded) } };
   }
 
@@ -327,6 +343,16 @@ export function createNewsService({ fetch = globalThis.fetch, now = () => Date.n
 
   return {
     start,
+
+    /** The saved briefings of the last seven completed UTC dates. Only reads. */
+    editions() {
+      if (!editions) return { editions: [], error: false };
+      if (stopped) return { editions: [], error: true };
+      const { loaded, items } = held();
+      const complete = completeSources(loaded);
+      const listed = new Set(items.map((item) => item.id));
+      return editions.list(now(), ({ id, source }) => complete.has(source) && !listed.has(id));
+    },
 
     /** Freshness and health for a public page: numbers only, no addresses, paths or error texts. Starts nothing. */
     status() {
@@ -403,6 +429,13 @@ export function newsHandler(service) {
     if (refused(request, response)) return;
     const { status, body } = await service.getEncoded();
     sendJson(response, status, body);
+  };
+}
+
+/** `GET /api/news/editions` */
+export function editionsHandler(service) {
+  return (request, response) => {
+    if (!refused(request, response)) sendJson(response, 200, JSON.stringify(service.editions()));
   };
 }
 

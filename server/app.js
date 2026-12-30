@@ -2,7 +2,7 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
-import { newsHandler, statusHandler, streamHandler } from './news.js';
+import { editionsHandler, newsHandler, statusHandler, streamHandler } from './news.js';
 
 const types = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
@@ -24,6 +24,7 @@ export function createApp({ service, root, push = null }) {
   const news = newsHandler(service);
   const stream = streamHandler(service);
   const status = statusHandler(service);
+  const editions = editionsHandler(service);
 
   const server = createServer(async (request, response) => {
     try {
@@ -32,6 +33,7 @@ export function createApp({ service, root, push = null }) {
       if (path === '/api/news') return await news(request, response);
       if (path === '/api/news/stream') return stream(request, response);
       if (path === '/api/news/status') return status(request, response);
+      if (path === '/api/news/editions') return editions(request, response);
       if (path === '/api/push' && push) return await push.handle(request, response);
       if (path === '/api/push/test' && push) return await push.handleTest(request, response);
       const file = normalize(join(root, path === '/' ? 'index.html' : path));

@@ -12,6 +12,8 @@ The server keeps the reports it has seen in the live feeds for seven days, so th
 | `archiveItems[].archivedAt` | When this server first saw the article, in milliseconds. This is not the publication time, which stays in `publishedAt` and can be `null` |
 | `archiveSince` | The earliest first sighting in the last seven days, in milliseconds, including articles that are still current. `null` when there is none |
 | `archiveError` | `true` when the archive could not be read for this response, or its latest write failed |
+| `editions.mark` | A text that changes when a [saved edition](#saved-editions) or a version is added or removed, or `null` when there is none. Pages read the editions only when it is new |
+| `editions.error` | `true` when the mark could not be read or an edition that is due could not be saved |
 
 Entries in `items` have no `archivedAt`, because they are returned unchanged. When no feed has loaded, the status is still 502 and `items` is empty, but `archiveItems` is still filled.
 
@@ -24,6 +26,21 @@ Entries in `items` have no `archivedAt`, because they are returned unchanged. Wh
 - **Retention:** every feed result, even a failure, deletes articles last seen in a feed over seven days ago. An article that stays in a feed longer than that keeps its original first sighting on disk and is not listed as new when it leaves.
 - **Estimates** such as place, severity and topic are stored as they were when the article was last seen.
 - **Failures** never affect the live feeds. The server logs the reason, sets `archiveError` and opens the file again at the next feed result or page request. If only writing fails, stored articles are still returned, and the missed ones are kept in memory with their true times until a write works or the server stops. SQLite calls block the server, so each attempt on a locked file delays everything by about a quarter of a second.
+
+## Saved editions
+
+The same file holds the briefing of each completed UTC date, as it was selected shortly after the date ended.
+
+- **When.** The server saves after midnight UTC, as soon as every source has been read again. If one does not answer, it saves with the first feed result after 00:15 and names the gap. It uses feed results that arrive anyway and sends no request of its own. Nothing is saved later than 01:00.
+- **Never afterwards.** Only a server that was started before midnight saves the date. A first start, a restart after midnight or a computer that slept through that hour leaves the date without an edition. Rebuilt editions do not fill the gap.
+- **What.** Up to five selected stories, each with the headline, source, link, publication time and author credit of its reports, and Meridian's own place estimate, reason, assessment and general background. Also the counts, the time of capture, when each source was last read and the known gap. Summaries and article text are not stored. Counts are `null` when no report was held, which is not zero.
+- **Original.** The first edition of a date stays as it is, also with two servers on one file. The database refuses to update it.
+- **Versions.** The original is version 1. When a feed shows another headline or address for one of its reports, that becomes the next version, with the time it was noticed. A reissue under a new id is recognised by its source and page address without tracking parameters. The reason for a change is unknown, so none is called a correction. A report that only leaves the feed has not changed. After version 50 nothing more is noted for that date.
+- **Withdrawn reports.** Reports whose source has a complete feed that no longer lists them, or whose link fails the publisher check, are left out of answers together with their versions and the assessment of their story. If nothing is left of a story, only `{ "hidden": true }` remains.
+- **Retention.** The last seven completed dates are kept.
+- **Failures** never affect the live feeds or the archive. While the archive cannot be written, a due edition waits for the next feed result until 01:00. A damaged edition hides only its own date.
+
+`GET /api/news/editions` returns `{ editions, error }`, newest first. `error` is `true` when some could not be read. `src/lib/editions.js` defines the form, and `test/fixtures/saved-editions.json` is an example answer made from invented feeds. Older servers send no `editions` field in `/api/news`, and the page then does not ask.
 
 ## File
 
@@ -46,6 +63,7 @@ cd ~/meridian/current/scripts
 sh termux/node.sh backup.mjs ~/news-backup.sqlite --source ~/meridian/data/news.sqlite
 ```
 
+- The copy includes the saved editions and their versions.
 - The copy holds one committed moment. It is a single file that only its owner can read, and it appears under its name only after passing the same checks as `--check`.
 - Nothing is ever replaced. The command stops if the new file, or a `-journal`, `-wal` or `-shm` file beside it, exists. The folder must exist too.
 - The source is opened for reading only and never created. If it stays locked for three seconds, the command fails. If it says that an interrupted write must be repaired, start Meridian with that archive once.

@@ -24,7 +24,7 @@ const roleOf = (id, list = sources) => list.find((s) => s.id === id)?.role ?? (l
 const sourceLanguage = (id, list = sources) => list.find((s) => s.id === id)?.language ?? 'en';
 
 /** Canonical page address for duplicate detection, keeping non-tracking query parameters. */
-function canonicalLink(value) {
+export function canonicalLink(value) {
   try {
     const url = new URL(value);
     url.hash = '';

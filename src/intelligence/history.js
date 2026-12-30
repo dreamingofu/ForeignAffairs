@@ -7,8 +7,8 @@ import { buildDaily } from './daily.js';
 import { assessEvidence } from './evidence.js';
 
 const HOUR = 3600e3;
-const DAY = 24 * HOUR;
-const DAYS = 7; // As long as the server keeps reports.
+export const DAY = 24 * HOUR;
+export const DAYS = 7; // As long as the server keeps reports.
 const MAX_TOPICS = 8;
 const QUIET = 6 * HOUR; // The feeds together usually bring new reports far more often, so a longer silence suggests a stop.
 const isTime = (value) => typeof value === 'number' && Number.isFinite(value);
@@ -17,7 +17,7 @@ const list = (value) => (Array.isArray(value) ? value : []);
 /** Every subject by the name it has in an address, such as "military-activity". */
 const SUBJECTS = new Map(topicNames.map((name) => [name.toLowerCase().replaceAll(' ', '-'), name]));
 
-const dateOf = (start) => new Date(start).toISOString().slice(0, 10);
+export const dateOf = (start) => new Date(start).toISOString().slice(0, 10);
 const inWords = (day) => new Date(day.start).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
 
 /* ---------- Dates ---------- */
@@ -112,6 +112,16 @@ function edition({ date, stories, options, screened, gap }) {
   return { date, ...buildDaily(stories, { ...options, current: screened }), partial: gap !== null };
 }
 
+const marksOf = (items) => items.map((item) => item?.archivedAt ?? item?.publishedAt).filter(isTime).sort((a, b) => a - b);
+
+/** The briefing of one completed UTC date with the reason for possible gaps. The server saves it when the date ends. */
+export function buildEdition(items, { now, sources = [], archive = null, day }) {
+  const held = list(items);
+  const own = readDay(splitDays(held, now).find((d) => d.date === day));
+  own.gap = gapOf(own, { sources, archive, marks: marksOf(held) });
+  return { ...edition(own), gap: own.gap };
+}
+
 /** Matching stories of a subject on one date. Without retained reports it is null, which is not zero. */
 const countOf = ({ screened, subjects }, name) => (screened ? subjects.get(name)?.length ?? 0 : null);
 
@@ -170,7 +180,7 @@ export function buildHistory(items, { now = Date.now(), sources = [], archive = 
   const held = list(items);
   const days = splitDays(held, isTime(now) ? now : Date.now()).map(readDay);
   const pair = choose(days, day, compare).map((i) => days[i]);
-  const marks = held.map((item) => item?.archivedAt ?? item?.publishedAt).filter(isTime).sort((a, b) => a - b);
+  const marks = marksOf(held);
   for (const one of days) one.gap = gapOf(one, { sources: list(sources), archive, marks });
 
   const comparable = !error && pair.every((d) => d.screened && d.gap === null);

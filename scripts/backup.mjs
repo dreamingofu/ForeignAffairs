@@ -49,15 +49,21 @@ function inspect(path) {
     const { bad } = db.prepare(`SELECT count(*) AS bad FROM articles
       WHERE NOT json_valid(item) OR typeof(first_seen) <> 'integer' OR typeof(last_seen) <> 'integer'`).get();
     if (bad) throw new Error(`${bad} of its articles cannot be read`);
-    return db.prepare('SELECT count(*) AS count, min(first_seen) AS first, max(last_seen) AS last FROM articles').get();
+    // Made with the first saved edition, so older archives have neither table.
+    const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name IN ('editions', 'edition_changes')").all().map((t) => t.name);
+    for (const [table, column] of [['editions', 'edition'], ['edition_changes', 'change']]) {
+      if (tables.includes(table) && db.prepare(`SELECT count(*) AS bad FROM ${table} WHERE NOT json_valid(${column})`).get().bad) throw new Error('some of its saved editions cannot be read');
+    }
+    const editions = tables.includes('editions') ? db.prepare('SELECT count(*) AS count FROM editions').get().count : 0;
+    return { ...db.prepare('SELECT count(*) AS count, min(first_seen) AS first, max(last_seen) AS last FROM articles').get(), editions };
   } finally {
     db.close();
   }
 }
 
-function describe({ count, first, last }, path) {
+function describe({ count, first, last, editions }, path) {
   const range = count ? `, first seen ${new Date(first).toISOString()}, last seen ${new Date(last).toISOString()}` : '';
-  return `${count} articles${range}\nSHA-256 ${createHash('sha256').update(readFileSync(path)).digest('hex')}`;
+  return `${count} articles${range}${editions ? `\n${editions} saved ${editions === 1 ? 'edition' : 'editions'}` : ''}\nSHA-256 ${createHash('sha256').update(readFileSync(path)).digest('hex')}`;
 }
 
 /** Copies one committed moment of `source` to `path`, an empty file. The source is opened for reading only. */

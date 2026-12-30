@@ -39,6 +39,7 @@ import { buildHistory } from './intelligence/history.js';
 import { editionNames, historyParts, nextFocus, readDates } from './intelligence/history-view.js';
 import { assessEvidence } from './intelligence/evidence.js';
 import { tiesLink } from './intelligence/ties.js';
+import { needsEditions, noteEditions, NO_EDITIONS, takeEditions } from './intelligence/saved.js';
 import { isCurrent, lastSuccessfulCheck, renderIntelligenceDashboard } from './intelligence/view.js';
 import { createVisits } from './intelligence/visits.js';
 
@@ -59,7 +60,7 @@ const state = {
   intelligenceHours: 24,
   saved: store.read('meridian-saved', []),
   // `items` is the current feed. `all` adds the archive, for the timeline, search and old links.
-  live: { items: [], all: [], archive: takeArchive(), sources: [], status: null, checkedAt: null, error: null, refreshing: false },
+  live: { items: [], all: [], archive: takeArchive(), editions: NO_EDITIONS, sources: [], status: null, checkedAt: null, error: null, refreshing: false },
 };
 
 const allEvents = () => (state.mode === 'live' ? state.live.all : demoEvents);
@@ -549,6 +550,7 @@ function renderHistory() {
   const now = Date.now();
   const loading = isLiveMode && !live.checkedAt;
   const { day, compare } = readDates(route().rest);
+  const heldIds = new Set(live.all.map((e) => e.id));
   historyShown = isLiveMode && !loading
     ? buildHistory(live.all, { now, sources: live.sources, archive: live.archive, error: live.error, day, compare, subject: route().rest[2] }) : null;
   paint($('#page'), historyParts({
@@ -564,6 +566,8 @@ function renderHistory() {
     disclosed: intelligenceDisclosed,
     save: saveButton,
     credit: (story) => authorCredit(story) && html`<span>${authorCredit(story)}</span>`,
+    saved: live.editions,
+    guideFor: (ids) => ids.find((one) => heldIds.has(one)) ?? null,
   }));
 }
 
@@ -748,6 +752,7 @@ function render() {
   if (!first && !isWatchOverlay()) focus?.focus({ preventScroll: true });
   if (switching && historyShown?.primary && historyShown.secondary) announce(`Showing ${editionNames(historyShown)}${historyShown.timeline ? `, with the timeline for ${historyShown.timeline.name}` : ''}`);
   shown = view;
+  loadEditions();
   const daily = parseDailyRoute(location.hash);
   if (view === 'world' && daily.open) watch.openDaily(daily.now);
   else if (view === 'world' && isWatchlist()) watch.open();
@@ -779,7 +784,7 @@ async function loadLive() {
     const response = await fetch('/api/news', { signal: AbortSignal.timeout(LOAD_LIMIT) });
     const data = await response.json();
     const archive = takeArchive(live.archive, data);
-    Object.assign(live, mergeLive(live, data), { error: null, archive });
+    Object.assign(live, mergeLive(live, data), { error: null, archive, editions: noteEditions(live.editions, data) });
     live.all = combine(live.items, archive);
   } catch {
     live.error = 'The local Meridian server did not answer.';
@@ -787,7 +792,27 @@ async function loadLive() {
   live.checkedAt = Date.now();
   if (route().name === 'story' && !$('#guide h1')) render();
   showLiveChange();
+  loadEditions();
   watch.updateLive(live.items, { mode: state.mode, liveLoaded: !live.error, sources: live.sources, allItems: live.all });
+}
+
+let editionsAsked = false;
+/** Reads the saved editions for the Archive, once for each new mark in the news. A failure is tried again with the next news. */
+async function loadEditions() {
+  const { live } = state;
+  if (!isArchive() || state.mode !== 'live' || !needsEditions(live.editions) || editionsAsked) return;
+  const { mark } = live.editions;
+  editionsAsked = true;
+  let answer = null;
+  try {
+    const response = await fetch('/api/news/editions', { signal: AbortSignal.timeout(LOAD_LIMIT) });
+    if (response.ok) answer = await response.json();
+  } catch {
+    // The page then says that it does not know.
+  }
+  editionsAsked = false;
+  live.editions = takeEditions(live.editions, answer, mark);
+  if (isArchive()) showLiveChange();
 }
 
 /** The reader's own refresh. Only this one shows that it is working. */

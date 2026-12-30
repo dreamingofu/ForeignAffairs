@@ -1,0 +1,481 @@
+{
+ "editions": [
+  {
+   "format": 1,
+   "date": "2026-12-29",
+   "total": 2,
+   "publishers": 2,
+   "official": 0,
+   "partial": true,
+   "gap": "1 source has not been read since the date ended",
+   "capturedAt": 1798589880000,
+   "archiveSince": 1798408800000,
+   "sources": [
+    {
+     "id": "bbc",
+     "fetchedAt": 1798589520000
+    },
+    {
+     "id": "aljazeera",
+     "fetchedAt": 1798589520000
+    },
+    {
+     "id": "dw",
+     "fetchedAt": 1798589520000
+    },
+    {
+     "id": "france24",
+     "fetchedAt": 1798585200000
+    },
+    {
+     "id": "un",
+     "fetchedAt": 1798589520000
+    },
+    {
+     "id": "usgs",
+     "fetchedAt": 1798589520000
+    },
+    {
+     "id": "mundo",
+     "fetchedAt": 1798589520000
+    },
+    {
+     "id": "globalvoices",
+     "fetchedAt": 1798589160000
+    },
+    {
+     "id": "eucouncil",
+     "fetchedAt": 1798589520000
+    },
+    {
+     "id": "fcdo",
+     "fetchedAt": 1798589520000
+    },
+    {
+     "id": "ofac",
+     "fetchedAt": 1798589160000
+    }
+   ],
+   "stories": [
+    {
+     "id": "live-14d281fd8087",
+     "source": "bbc",
+     "title": "Airstrikes hit military depot in Yemen",
+     "link": "https://www.bbc.co.uk/news/example-yemen",
+     "publishedAt": 1798536000000,
+     "aliases": [],
+     "at": 1798536000000,
+     "lane": "conflict",
+     "place": "Yemen",
+     "estimated": true,
+     "reason": "Headline describes airstrikes",
+     "point": {
+      "text": "Force against another country or an armed group can bring retaliation, and the first accounts often come from the sides involved. Civilians nearby may lose homes, power or medical care even when the target is military.",
+      "watch": "Watch for independent accounts of who was harmed, and for the other side’s response.",
+      "from": "headline",
+      "word": "Airstrikes"
+     },
+     "evidence": {
+      "label": "Single publisher",
+      "summary": "Only BBC News reports this among the news publishers collected here. That does not show whether the report is accurate.",
+      "warnings": [],
+      "publishers": 1,
+      "official": 0,
+      "repeated": false,
+      "items": [
+       {
+        "id": "live-14d281fd8087",
+        "source": "bbc",
+        "title": "Airstrikes hit military depot in Yemen",
+        "link": "https://www.bbc.co.uk/news/example-yemen",
+        "at": 1798536000000,
+        "official": false,
+        "repeated": false,
+        "flags": []
+       }
+      ]
+     },
+     "coverage": [
+      {
+       "id": "live-14d281fd8087",
+       "source": "bbc",
+       "title": "Airstrikes hit military depot in Yemen",
+       "link": "https://www.bbc.co.uk/news/example-yemen",
+       "publishedAt": 1798536000000
+      }
+     ]
+    },
+    {
+     "id": "live-86ce0f52e746",
+     "source": "dw",
+     "title": "US imposes sanctions on Venezuela",
+     "link": "https://www.dw.com/en/example-venezuela",
+     "publishedAt": 1798549200000,
+     "aliases": [],
+     "at": 1798549200000,
+     "lane": "risk",
+     "place": "Venezuela",
+     "estimated": true,
+     "reason": "Headline mentions sanctions or export restrictions",
+     "point": {
+      "text": "Sanctions limit trade or banking to press a government. Banks and firms elsewhere may also pull back to avoid penalties, so ordinary people can face shortages or higher prices.",
+      "watch": "Watch for exemptions for food and medicine, and for which countries refuse to take part.",
+      "from": "headline",
+      "word": "sanctions"
+     },
+     "evidence": {
+      "label": "Single publisher",
+      "summary": "Only DW reports this among the news publishers collected here. That does not show whether the report is accurate.",
+      "warnings": [],
+      "publishers": 1,
+      "official": 0,
+      "repeated": false,
+      "items": [
+       {
+        "id": "live-86ce0f52e746",
+        "source": "dw",
+        "title": "US imposes sanctions on Venezuela",
+        "link": "https://www.dw.com/en/example-venezuela",
+        "at": 1798549200000,
+        "official": false,
+        "repeated": false,
+        "flags": []
+       }
+      ]
+     },
+     "coverage": [
+      {
+       "id": "live-86ce0f52e746",
+       "source": "dw",
+       "title": "US imposes sanctions on Venezuela",
+       "link": "https://www.dw.com/en/example-venezuela",
+       "publishedAt": 1798549200000
+      }
+     ]
+    }
+   ],
+   "versions": [
+    {
+     "version": 2,
+     "seenAt": 1798591560000,
+     "changes": [
+      {
+       "report": "live-14d281fd8087",
+       "source": "bbc",
+       "from": {
+        "title": "Airstrikes hit military depot in Yemen",
+        "link": "https://www.bbc.co.uk/news/example-yemen"
+       },
+       "to": {
+        "id": "live-14d281fd8087",
+        "title": "Airstrikes hit military depot in Yemen",
+        "link": "https://www.bbc.co.uk/news/example-yemen-depot"
+       }
+      }
+     ]
+    }
+   ],
+   "capped": false
+  },
+  {
+   "format": 1,
+   "date": "2026-12-28",
+   "total": 3,
+   "publishers": 2,
+   "official": 1,
+   "partial": false,
+   "gap": null,
+   "capturedAt": 1798502760000,
+   "archiveSince": 1798408800000,
+   "sources": [
+    {
+     "id": "bbc",
+     "fetchedAt": 1798502760000
+    },
+    {
+     "id": "aljazeera",
+     "fetchedAt": 1798502760000
+    },
+    {
+     "id": "dw",
+     "fetchedAt": 1798502760000
+    },
+    {
+     "id": "france24",
+     "fetchedAt": 1798502760000
+    },
+    {
+     "id": "un",
+     "fetchedAt": 1798502760000
+    },
+    {
+     "id": "usgs",
+     "fetchedAt": 1798502760000
+    },
+    {
+     "id": "mundo",
+     "fetchedAt": 1798502760000
+    },
+    {
+     "id": "globalvoices",
+     "fetchedAt": 1798502760000
+    },
+    {
+     "id": "eucouncil",
+     "fetchedAt": 1798502400000
+    },
+    {
+     "id": "fcdo",
+     "fetchedAt": 1798502400000
+    },
+    {
+     "id": "ofac",
+     "fetchedAt": 1798502760000
+    }
+   ],
+   "stories": [
+    {
+     "id": "live-d040c4a1b527",
+     "source": "dw",
+     "title": "Israeli airstrikes flatten Dahiyeh suburb in Beirut",
+     "link": "https://www.dw.com/en/example-beirut",
+     "publishedAt": 1798453200000,
+     "aliases": [],
+     "at": 1798453200000,
+     "lane": "conflict",
+     "place": "Lebanon",
+     "estimated": true,
+     "reason": "Headline describes airstrikes",
+     "point": {
+      "text": "Force against another country or an armed group can bring retaliation, and the first accounts often come from the sides involved. Civilians nearby may lose homes, power or medical care even when the target is military.",
+      "watch": "Watch for independent accounts of who was harmed, and for the other side’s response.",
+      "from": "headline",
+      "word": "airstrikes"
+     },
+     "evidence": {
+      "label": "Differently worded reports",
+      "summary": "2 publishers word their headlines differently. Whether these sources worked independently is unknown.",
+      "warnings": [],
+      "publishers": 2,
+      "official": 0,
+      "repeated": false,
+      "items": [
+       {
+        "id": "live-d040c4a1b527",
+        "source": "dw",
+        "title": "Israeli airstrikes flatten Dahiyeh suburb in Beirut",
+        "link": "https://www.dw.com/en/example-beirut",
+        "at": 1798453200000,
+        "official": false,
+        "repeated": false,
+        "flags": []
+       },
+       {
+        "id": "live-2816b18f835a",
+        "source": "bbc",
+        "title": "Israeli airstrikes flatten Beirut suburb of Dahiyeh",
+        "link": "https://www.bbc.co.uk/news/example-beirut",
+        "at": 1798449000000,
+        "official": false,
+        "repeated": false,
+        "flags": []
+       }
+      ]
+     },
+     "coverage": [
+      {
+       "id": "live-d040c4a1b527",
+       "source": "dw",
+       "title": "Israeli airstrikes flatten Dahiyeh suburb in Beirut",
+       "link": "https://www.dw.com/en/example-beirut",
+       "publishedAt": 1798453200000
+      },
+      {
+       "id": "live-2816b18f835a",
+       "source": "bbc",
+       "title": "Israeli airstrikes flatten Beirut suburb of Dahiyeh",
+       "link": "https://www.bbc.co.uk/news/example-beirut",
+       "publishedAt": 1798449000000
+      }
+     ]
+    },
+    {
+     "id": "live-45ec835a69fc",
+     "source": "fcdo",
+     "title": "UK imposes new sanctions on Belarus",
+     "link": "https://www.gov.uk/government/news/example-belarus",
+     "publishedAt": 1798455600000,
+     "aliases": [],
+     "at": 1798455600000,
+     "lane": "risk",
+     "place": "Belarus",
+     "estimated": true,
+     "reason": "Headline mentions sanctions or export restrictions",
+     "point": {
+      "text": "Sanctions limit trade or banking to press a government. Banks and firms elsewhere may also pull back to avoid penalties, so ordinary people can face shortages or higher prices.",
+      "watch": "Watch for exemptions for food and medicine, and for which countries refuse to take part.",
+      "from": "headline",
+      "word": "sanctions"
+     },
+     "evidence": {
+      "label": "Official source only",
+      "summary": "Only UK Foreign Office (UK government department) reports this, and gives its own account. No news publisher is in this group.",
+      "warnings": [],
+      "publishers": 0,
+      "official": 1,
+      "repeated": false,
+      "items": [
+       {
+        "id": "live-45ec835a69fc",
+        "source": "fcdo",
+        "title": "UK imposes new sanctions on Belarus",
+        "link": "https://www.gov.uk/government/news/example-belarus",
+        "at": 1798455600000,
+        "official": true,
+        "repeated": false,
+        "flags": [
+         "Official statement"
+        ]
+       }
+      ]
+     },
+     "coverage": [
+      {
+       "id": "live-45ec835a69fc",
+       "source": "fcdo",
+       "title": "UK imposes new sanctions on Belarus",
+       "link": "https://www.gov.uk/government/news/example-belarus",
+       "publishedAt": 1798455600000
+      }
+     ]
+    },
+    {
+     "id": "live-6b740f0a4025",
+     "source": "bbc",
+     "title": "Kenya and Uganda hold border talks",
+     "link": "https://www.bbc.co.uk/news/example-kenya",
+     "publishedAt": 1798471800000,
+     "aliases": [],
+     "at": 1798471800000,
+     "lane": "diplomacy",
+     "place": "Kenya",
+     "estimated": true,
+     "reason": "Headline reports diplomatic talks",
+     "point": null,
+     "evidence": {
+      "label": "Single publisher",
+      "summary": "Only BBC News reports this among the news publishers collected here. That does not show whether the report is accurate.",
+      "warnings": [],
+      "publishers": 1,
+      "official": 0,
+      "repeated": false,
+      "items": [
+       {
+        "id": "live-6b740f0a4025",
+        "source": "bbc",
+        "title": "Kenya and Uganda hold border talks",
+        "link": "https://www.bbc.co.uk/news/example-kenya",
+        "at": 1798471800000,
+        "official": false,
+        "repeated": false,
+        "flags": []
+       }
+      ]
+     },
+     "coverage": [
+      {
+       "id": "live-6b740f0a4025",
+       "source": "bbc",
+       "title": "Kenya and Uganda hold border talks",
+       "link": "https://www.bbc.co.uk/news/example-kenya",
+       "publishedAt": 1798471800000
+      }
+     ]
+    }
+   ],
+   "versions": [
+    {
+     "version": 2,
+     "seenAt": 1798504560000,
+     "changes": [
+      {
+       "report": "live-2816b18f835a",
+       "source": "bbc",
+       "from": {
+        "title": "Israeli airstrikes flatten Beirut suburb of Dahiyeh",
+        "link": "https://www.bbc.co.uk/news/example-beirut"
+       },
+       "to": {
+        "id": "live-fb5295683f9d",
+        "title": "Beirut suburb hit in overnight strikes",
+        "link": "https://www.bbc.co.uk/news/example-beirut"
+       }
+      }
+     ]
+    }
+   ],
+   "capped": false
+  },
+  {
+   "format": 1,
+   "date": "2026-12-27",
+   "total": 0,
+   "publishers": 0,
+   "official": 0,
+   "partial": true,
+   "gap": "the archive does not reach back to the start of the date",
+   "capturedAt": 1798417080000,
+   "archiveSince": 1798408800000,
+   "sources": [
+    {
+     "id": "bbc",
+     "fetchedAt": 1798417080000
+    },
+    {
+     "id": "aljazeera",
+     "fetchedAt": 1798416720000
+    },
+    {
+     "id": "dw",
+     "fetchedAt": 1798416720000
+    },
+    {
+     "id": "france24",
+     "fetchedAt": 1798416720000
+    },
+    {
+     "id": "un",
+     "fetchedAt": 1798416720000
+    },
+    {
+     "id": "usgs",
+     "fetchedAt": 1798416720000
+    },
+    {
+     "id": "mundo",
+     "fetchedAt": 1798416720000
+    },
+    {
+     "id": "globalvoices",
+     "fetchedAt": 1798416360000
+    },
+    {
+     "id": "eucouncil",
+     "fetchedAt": 1798416720000
+    },
+    {
+     "id": "fcdo",
+     "fetchedAt": null
+    },
+    {
+     "id": "ofac",
+     "fetchedAt": 1798416360000
+    }
+   ],
+   "stories": [],
+   "versions": [],
+   "capped": false
+  }
+ ],
+ "error": false
+}

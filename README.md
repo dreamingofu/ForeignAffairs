@@ -150,7 +150,8 @@ In Demo, the briefing shows invented examples, labelled as such, with no source 
 
 `src/intelligence/history.js` rebuilds the briefing of any of the last seven completed dates and sets it beside another one. A date here runs from midnight to midnight UTC, unlike the rolling briefing above. Today is not included, because it is not over.
 
-- **Rebuilt, not saved.** Meridian keeps no copy of earlier briefings. It applies today's selection rules to the headlines it [still has](docs/archive.md), using only those published on that date. The result can differ from what the page showed then, and a publisher may have changed a headline since.
+- **Saved editions.** If the server is running, it saves the briefing of a UTC date shortly after midnight, with or without an open page. The Archive shows it apart from the rebuilt one, with the time of capture and the gaps known then. The original never changes. Headlines that change in the feeds later are listed below it as numbered versions, without a claim that they are corrections. A date that ended while the server was stopped has no saved edition, and none is made up afterwards. [docs/archive.md](docs/archive.md#saved-editions) has the details.
+- **Rebuilt editions**, comparisons and subject timelines never use saved editions. Meridian applies today's selection rules to the headlines it [still has](docs/archive.md), using only those published on that date. The result can differ from what the page showed then, and a publisher may have changed a headline since.
 - **Counting.** Each report counts on the date it was published. A story that runs past midnight can appear on both dates, each time with that date's reports only. Subjects, such as Strikes, Sanctions or Talks, count every matching story, not only the five shown.
 - **Zero or unavailable.** Zero means that reports from that date are kept and none matched. If none is kept, the numbers are unavailable, which does not show that nothing happened.
 - **Subject timelines.** Choose a subject in the Archive to follow it through all seven dates, even if neither chosen date has it. Each date shows its count, its stories with their original reports and source assessments, and a link that compares it with the date before. The oldest date is compared with the one after it. The timeline gives no differences, because any date can have gaps. The address holds both dates and the subject, as in `#/briefings/archive/2026-12-29/2026-12-28/sanctions`. If the dates have expired, others are shown and the subject stays.
@@ -183,12 +184,13 @@ uv run --with numpy --with pillow --with scipy scripts/bake_maps.py hormuz   # o
 - `src/main.js`: state, routes and page rendering
 - `src/map.js`: Leaflet map, layers, pins and guided tours
 - `src/context`: background for live guides, section bar and archive handling
-- `src/intelligence`: lanes, what changed, the daily briefing, past dates, source assessments and the last visit
+- `src/intelligence`: lanes, what changed, the daily briefing, past dates, saved editions, source assessments and the last visit
 - `src/countries`: Country Intelligence pages and researched histories
 - `src/lib`: tested logic (filters, estimates, coverage grouping, geometry, escaping)
 - `src/data`: stories, glossary, place list, news sources
 - `server/index.js`, `app.js`: the production server and its shutdown
 - `server/vite.js`: the same news endpoints for the development server
 - `server/news.js`, `schedule.js`, `archive.js`: collecting, when to ask again, and the archive
+- `server/editions.js`: saving each day's briefing and noting later changes
 
 `public/images/tanker.webp` is a generated illustration, not a news photo.

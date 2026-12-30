@@ -20,12 +20,14 @@ npm ci --no-audit --no-fund
 npm run build
 
 release=$work/$name
-mkdir -p "$release/src/watch" "$release/src/context" "$release/src/layers" "$release/src/countries" "$release/scripts"
+mkdir -p "$release/src/watch" "$release/src/context" "$release/src/layers" "$release/src/countries" "$release/src/intelligence" "$release/scripts"
 cp -R dist server package.json package-lock.json "$release/"
 cp -R src/data src/lib "$release/src/"
 cp src/watch/engine.js src/watch/prefs.js "$release/src/watch/"
 if [ -f src/watch/briefing.js ]; then cp src/watch/briefing.js "$release/src/watch/"; fi
-cp src/context/actors.js "$release/src/context/"
+cp src/context/actors.js src/context/archive.js src/context/why.js "$release/src/context/"
+# Saved briefings use the rules of the page.
+cp src/intelligence/analysis.js src/intelligence/changes.js src/intelligence/daily.js src/intelligence/evidence.js src/intelligence/history.js src/intelligence/signals.js "$release/src/intelligence/"
 cp src/layers/lib.js "$release/src/layers/"
 cp src/countries/directory.json "$release/src/countries/"
 cp -R scripts/termux "$release/scripts/"

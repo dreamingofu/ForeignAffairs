@@ -1,5 +1,5 @@
 import { createArchive } from './archive.js';
-import { createNewsService, newsHandler, statusHandler, streamHandler } from './news.js';
+import { createNewsService, editionsHandler, newsHandler, statusHandler, streamHandler } from './news.js';
 
 /**
  * Gives Vite's development server the news endpoints of the production server.
@@ -15,6 +15,7 @@ export function newsPlugin({ createService = () => createNewsService({ archive: 
       httpServer?.once('close', service.stop);
       middlewares.use('/api/news/stream', streamHandler(service)); // Before /api/news, because Vite matches by prefix.
       middlewares.use('/api/news/status', statusHandler(service));
+      middlewares.use('/api/news/editions', editionsHandler(service));
       middlewares.use('/api/news', newsHandler(service));
     },
   };

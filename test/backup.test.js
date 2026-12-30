@@ -63,6 +63,26 @@ test('a snapshot is a private, complete file that a second server can start from
   assert.ok(second.record([sighting(500)], NOW));
 });
 
+test('saved editions and their later versions are copied, and unreadable ones are refused', async (t) => {
+  const dir = folder(t);
+  const source = makeArchive(join(dir, 'news.sqlite'), 3);
+  const archive = createArchive({ path: source });
+  assert.ok(archive.saveEdition({ date: '2026-12-28', capturedAt: NOW, stories: [] }));
+  assert.ok(archive.addVersion('2026-12-28', 2, NOW, [{ report: 'live-1' }]));
+  archive.close();
+  const target = join(dir, 'out', 'copy.sqlite');
+  const { code, stdout } = await run([target, '--source', source]);
+  assert.equal(code, 0);
+  assert.match(stdout, /3 articles.*\n1 saved edition\n/);
+  for (const table of ['editions', 'edition_changes']) assert.deepEqual(query(target, `SELECT * FROM ${table}`), query(source, `SELECT * FROM ${table}`));
+  const db = new DatabaseSync(source);
+  db.exec("UPDATE edition_changes SET change = '{'");
+  db.close();
+  const refused = await run([join(dir, 'out', 'second.sqlite'), '--source', source]);
+  assert.equal(refused.code, 1);
+  assert.match(refused.stderr, /saved editions cannot be read/);
+});
+
 test('the source is MERIDIAN_ARCHIVE unless one is named', async (t) => {
   const dir = folder(t);
   const archive = makeArchive(join(dir, 'a.sqlite'), 3);

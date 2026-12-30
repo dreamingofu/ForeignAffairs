@@ -1,25 +1,20 @@
 // Markup for the Briefing Archive: two completed days side by side, and one subject through all seven. It only draws what history.js rebuilds from the reports still held.
 import { html, raw } from '../lib/html.js';
 import { count, evidencePanel, storyKey, storySources } from './briefing-view.js';
-import { analysis, briefingTabs, LANES, questionsFor, selection, shortlist, status } from './daily-view.js';
+import { briefingTabs, LANES, questionsFor, shortlist, status } from './daily-view.js';
+import { archivePath, figuresOf, full, inUtc, isCount, prompt, short, utcClock } from './history-parts.js';
+import { savedEditions } from './saved-view.js';
+
+export { archivePath };
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const SUBJECT_STORIES = 3; // Shown per day of a timeline. The rest open below them.
 const nothing = () => '';
-const isCount = (value) => typeof value === 'number' && Number.isFinite(value);
-
-/** Editions are UTC days, so their names must not shift with the reader's time zone. */
-const inUtc = (date, options) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', { ...options, timeZone: 'UTC' });
-const short = (date) => inUtc(date, { day: 'numeric', month: 'short' });
-const full = (date) => inUtc(date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-const utcClock = (at) => `${new Date(at).toISOString().slice(11, 16)} UTC`;
 const unknown = html`<span aria-hidden="true">–</span><span class="sr-only"> Not available</span>`;
 
 /** What is held of a day, in words. A partial day without a match is not a zero. */
 const amount = (total, partial) => (!isCount(total) ? unknown : !partial ? total : total > 0 ? `At least ${total}` : 'None kept, partial record');
 
-/** The address holds both dates and the subject, so links, Back and a reload need nothing else. */
-export const archivePath = (day, compare, subject) => `#/briefings/archive/${day}/${compare}${subject ? `/${subject}` : ''}`;
 export const editionNames = ({ primary, secondary }) => `${short(primary.date)} and ${short(secondary.date)}`;
 
 /** The dates in an address. Anything but a real calendar date counts as absent. */
@@ -74,16 +69,6 @@ function picker(data, requested) {
 
 /* ---------- Editions ---------- */
 
-function prompt(row, date, { disclosed, question }) {
-  const box = analysis(row.point, question);
-  if (!box) return '';
-  const id = `prompt-${date}-${storyKey(row.story)}`;
-  return html`<details class="intel-evidence history-prompt" data-disclosure="${id}"${disclosed.has(id) ? raw(' open') : ''}>
-    <summary data-id="${id}">${row.point?.text ? `Why it matters${row.point.watch ? ' and what to watch' : ''}` : 'What to watch'}</summary>
-    ${box}${row.reason && html`<p class="fine">${selection(row.reason)}</p>`}
-  </details>`;
-}
-
 function development(row, index, { date, repeated, disclosed, questions, save, credit }) {
   const { story, at, place, evidence } = row;
   const title = html`<a href="#/story/${story.id}">${story.title}</a>`;
@@ -113,14 +98,9 @@ function edition(own, side, options) {
   if (!own) return '';
   const { date, total, partial } = own;
   const rows = shortlist(own.rows);
-  const known = isCount(total) && !(partial && total === 0);
-  const figures = known && [
-    `${partial ? 'At least ' : ''}${count(total, 'matching story', 'matching stories')}`,
-    isCount(own.publishers) && count(own.publishers, 'news publisher', 'news publishers'),
-    isCount(own.official) && count(own.official, 'official source', 'official sources'),
-  ].filter(Boolean).join(', ');
+  const figures = figuresOf(own);
   return html`<section class="history-edition is-${side}" aria-labelledby="history-${side}">
-    <header><h2 id="history-${side}">${full(date)}</h2>
+    <header><p class="history-kind">Rebuilt now</p><h2 id="history-${side}">${full(date)}</h2>
       <p>${partial && isCount(total) && html`<span class="history-partial">Partial record</span> `}${figures || (isCount(total) ? '' : 'Not available')}${partial && total > 0 && '. Some reports may be missing.'}</p></header>
     ${rows.length
       ? html`<ol role="list">${rows.map((row, i) => development(row, i, { ...options, date, questions: questionsFor(rows) }))}</ol>`
@@ -177,7 +157,7 @@ function subjectTimeline({ timeline, primary, secondary }, { disclosed }) {
   return html`<section class="history-subject" aria-labelledby="history-subject">
     <header><h2 id="history-subject" tabindex="-1">${name}, day by day</h2>
       <p>${count(total, 'matching story is', 'matching stories are')} still held from these seven days.${partial > 0 && ` ${count(partial, 'day has', 'days have')} a partial record.`}${missing > 0 && ` ${count(missing, 'day is', 'days are')} not available.`}
-        These are stories, not events, so a day with more of them does not show that a situation grew or eased.</p></header>
+        These are stories, not events, so a day with more of them does not show that a situation grew or eased. The timeline is rebuilt now from the reports still held, not taken from saved editions.</p></header>
     <ol class="subject-days" role="list">${days.map((day, i) => subjectDay(day, i, { days, id, primary, secondary, disclosed }))}</ol>
   </section>`;
 }
@@ -196,17 +176,17 @@ function comparison({ primary, secondary, comparable, topics, note, subjects, ti
   return html`<section class="history-topics" aria-labelledby="history-topics"><h2 id="history-topics" tabindex="-1">Subjects on both days</h2>
     <table><thead><tr><th scope="col">Subject</th><th scope="col">${a}</th><th scope="col">${b}</th>${safe && html`<th scope="col">${a} against ${b}</th>`}</tr></thead>
       <tbody>${line('All matching stories', primary.total, secondary.total)}${(Array.isArray(topics) ? topics : []).slice(0, 9).map((topic) => line(topic.name, topic.primary, topic.secondary, linked(topic.name)))}</tbody></table>
-    <p class="fine">${safe ? '' : 'These two days cannot be compared safely, so no differences are given. '}The table counts stories that are still held. It does not count events, and a difference does not show that a situation grew or eased.</p>
+    <p class="fine">${safe ? '' : 'These two days cannot be compared safely, so no differences are given. '}The table is rebuilt now and counts stories that are still held, also where an edition was saved. It does not count events, and a difference does not show that a situation grew or eased.</p>
     ${note && html`<p class="fine">${note}</p>`}
   </section>`;
 }
 
 /* ---------- Page ---------- */
 
-/** The parts of the page, for paint() in redraw.js. `requested` holds the dates and the subject of the address as they were typed. */
+/** The parts of the page, for paint() in redraw.js. `requested` holds the dates and the subject of the address as they were typed. `saved` is the state of saved.js. */
 export function historyParts({
   data, mode, now = Date.now(), sources = [], error = null, message = '', loading = false, refreshing = false, requested = [],
-  disclosed = new Set(), save = nothing, credit = nothing,
+  disclosed = new Set(), save = nothing, credit = nothing, saved, guideFor = () => null,
 }) {
   const isLive = mode === 'live';
   const held = isLive && !loading && data?.primary && data.secondary ? data : null;
@@ -214,12 +194,13 @@ export function historyParts({
   const options = { disclosed, save, credit };
   return {
     head: html`<div class="daily-head"><h1 tabindex="-1">Briefing Archive</h1>${briefingTabs('archive')}</div>
-      <p class="history-intro">The last seven completed days, each from midnight to midnight UTC. Editions are rebuilt now from the reports that Meridian still holds, in their latest available wording. They are not saved copies of earlier briefings.</p>`,
+      <p class="history-intro">The last seven completed days, each from midnight to midnight UTC. Timelines, comparisons and rebuilt editions are rebuilt now from the reports that Meridian still holds, in their latest available wording. They are not saved copies. An edition that was saved shortly after its day ended is shown separately.</p>`,
     status: isLive ? status({ isLive, sources, error, message, loading, refreshing, now, rows: shortlist(held?.primary.rows) })
       : html`<div class="daily-status is-demo"><p><strong>Live only.</strong> Demo stories are invented, so there are no past editions to show.
         <button type="button" data-action="mode" data-mode="live">Switch to Live</button></p></div>`,
     picker: picker(held, requested),
     subject: held && subjectTimeline(held, options),
+    saved: held && savedEditions(saved, held, { guideFor, disclosed, credit }),
     editions: held && html`<div class="history-editions">${edition(held.primary, 'primary', { ...options, repeated: new Set() })}${edition(held.secondary, 'secondary', { ...options, repeated: first })}</div>`,
     topics: held && comparison(held),
     foot: held && html`<div class="daily-foot"><p>Reports are screened for wording about conflict, emerging risks or diplomacy, and ranked automatically. A match can be wrong, being selected is not verification, and publishers can change a headline later. “Why it matters” and “What to watch” are general background, not forecasts and not from the publishers.</p></div>`,
