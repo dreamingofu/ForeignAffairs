@@ -3,10 +3,10 @@ import '@fontsource-variable/source-serif-4/opsz-italic.css';
 import '@fontsource-variable/noto-serif';
 import '@fontsource-variable/noto-serif/wght-italic.css';
 import '@fontsource-variable/noto-sans';
-import 'leaflet/dist/leaflet.css';
 import './styles.css';
 import './context/context.css';
 import { archiveSummary, combine, inWindow, preferCurrent, splitStories, takeArchive } from './context/archive.js';
+import { followSections } from './context/jumps.js';
 import { whyView } from './context/why.js';
 import { demoEvents } from './data/demo.js';
 import { glossary } from './data/glossary.js';
@@ -215,11 +215,13 @@ function liveStatus() {
   else if (!live.sources.length) message = 'Loading headlines…';
   else if (failed.length) message = `${failed.length} of ${live.sources.length} sources could not refresh.`;
   else message = `Updated ${clock(Math.max(...loaded.map((s) => s.fetchedAt)))}. Checks every 5 minutes.`;
+  const archive = loaded.length + live.archive.items.length > 0 && html`<p class="fine archive-status">${archiveSummary(live.archive, { now: Date.now(), hours: state.hours, count: live.all.length - live.items.length })} The timeline plays headlines back by publication time.</p>`;
+  const open = Boolean($('.archive-note[open]')); // Redrawn on every refresh, so an open note stays open.
   return html`<div class="source ${live.error || failed.length ? 'problem' : ''}">
-    <p>${message} <button data-action="refresh" ${live.loading ? raw('disabled') : ''}>${live.loading ? 'Refreshing…' : 'Refresh'}</button></p>
+    <p class="source-now">${message} <button data-action="refresh" ${live.loading ? raw('disabled') : ''}>${live.loading ? 'Refreshing…' : 'Refresh'}</button></p>
     <ul class="fine" aria-label="Sources and when each was last received">${sources.map(sourceStatus)}</ul>
     <p class="fine">Places, severity and grouping are keyword estimates by Meridian, not the publishers’. Nothing here has been checked by Meridian.</p>
-    ${loaded.length + live.archive.items.length > 0 && html`<p class="fine archive-status">${archiveSummary(live.archive, { now: Date.now(), hours: state.hours, count: live.all.length - live.items.length })} The timeline plays headlines back by publication time.</p>`}
+    ${archive && (live.archive.error || !live.archive.supported ? archive : html`<details class="archive-note" ${raw(open ? 'open' : '')}><summary>Timeline and archive</summary>${archive}</details>`)}
   </div>`;
 }
 
@@ -247,7 +249,7 @@ function renderUpdates(events) {
       <article class="lead-story">
         <p class="severity">${severityDot(lead)}<strong>${SEVERITY[lead.severity]}${live && ' (estimated)'}</strong> <span class="meta">· ${live && `${publisher(lead)} · `}${time(lead)}</span></p>
         ${lead.image && html`<a class="crop" href="#/story/${lead.id}" tabindex="-1" aria-hidden="true"><img class="${lead.photo ? '' : 'relief'}" src="${lead.photo ?? lead.image}" alt="" /></a>`}
-        <h2><a href="#/story/${lead.id}">${lead.title}</a></h2>
+        <h2 class="${lead.title.length > 60 ? 'long' : ''}"><a href="#/story/${lead.id}">${lead.title}</a></h2>
         <p>${lead.summary}</p>
         ${live && html`<p class="fine">${placeNote(lead)}</p>${archiveNote(lead)}${originals(lead)}`}
         ${term && html`<a class="term-card" href="#/story/${lead.id}">${icons.book}<span><strong>What’s ${/^(sanctions|war|international|food|collective|humanitarian|inflation|loss|El)/i.test(term.term) ? '' : /^[aeiou]/i.test(term.term) ? 'an ' : 'a '}${term.term === 'El Niño' ? term.term : term.term[0].toLowerCase() + term.term.slice(1)}?</strong>${term.definition}</span></a>`}
@@ -288,6 +290,7 @@ function severityView(e) {
 }
 
 let contextTurn = 0;
+let jumps = null;
 /** Adds country background below an open live guide. The rest of the guide works without it. */
 async function loadContext(e, archiveOnly = false) {
   const box = $('#context');
@@ -312,8 +315,9 @@ function renderGuide(e) {
   $('#guide').innerHTML = html`
     <div class="guide-scroll" tabindex="0" role="group" aria-label="Guide text">
       <div class="guide-top"><a class="back" href="#/">${icons.left} World view</a>${saveButton(e)}</div>
+      ${live && html`<nav class="jumps" aria-label="Sections of this guide"><div class="jump-list"></div><button class="jump-back" data-action="jump-back" title="Return to where you were reading (Esc)" hidden>Return</button></nav>`}
       <p class="kicker">${live ? publisher(e) : 'Field guide'} <span>${live ? time(e) : `${pad(e.number)} / ${pad(demoEvents.length)}`}</span>${!live && html`<em class="tag">Illustrative story</em>`}</p>
-      <h1 tabindex="-1" class="${e.title.length > 46 ? 'long' : ''}">${e.title}</h1>
+      <h1 tabindex="-1" data-section="story" class="${e.title.length > 70 ? 'long longer' : e.title.length > 46 ? 'long' : ''}">${e.title}</h1>
       <p class="body">${e.body ?? e.summary}</p>
       ${live && html`${archiveNote(e)}${severityView(e)}<p class="fine">${e.place ? `Location estimated from ${e.place.basis === 'nationality' ? 'a nationality in the text' : `the ${e.place.basis}`}: ${e.place.name}.` : 'No location could be estimated.'}</p>`}
       ${live && coverageOf(e).length > 1 && relatedCoverage(e)}
@@ -326,7 +330,7 @@ function renderGuide(e) {
         ${live ? html`<p class="fine">${term.why} Term explained by Meridian, not ${publisher(e)}.</p>` : html`<h2 class="label-heading">Why it matters</h2>
         <p>${e.why ?? term.why}</p>`}`
       : html`<h2 class="label-heading">Key term</h2><p>No glossary term matches this headline. <a href="#/glossary">Browse the glossary</a>.</p>`}
-      ${live && html`<section class="context" id="context" aria-label="Country background"><p class="fine">Loading country background…</p></section>`}
+      ${live && html`<section class="context" id="context" aria-label="Country background"><p class="fine" data-pending>Loading country background…</p></section>`}
     </div>
     <div class="guide-actions">
       ${live ? link && html`<a class="primary" href="${link}" target="_blank" rel="noopener noreferrer">Read at ${publisher(e)} ${icons.right}</a>`
@@ -343,7 +347,9 @@ function renderGuide(e) {
     <div class="scale" aria-hidden="true">${[0, 0.25, 0.5, 1].map((p) => html`<span data-part="${p}" style="left:${p * 100}%"></span>`)}</div>
     <div class="tour" id="tour" hidden></div>`;
   map.refreshFurniture();
-  if (live) loadContext(e);
+  if (!live) return;
+  jumps = followSections($('.guide-scroll'), { resume: history.state?.guideTop, onMove: (guideTop) => history.replaceState({ ...history.state, guideTop }, '') });
+  loadContext(e);
 }
 
 function showTour(step) {
@@ -405,6 +411,7 @@ function renderLearn(openTerm) {
 /* ---------- Routing ---------- */
 
 let shown = null;
+let listTop = 0; // Where the reader left the story list, for the way back from a guide.
 
 function render() {
   const { name, id } = route();
@@ -414,6 +421,9 @@ function render() {
   const view = name === 'story' ? 'guide' : name === 'map' ? 'world' : 'pages';
   const first = shown === null;
   stopPlaying();
+  jumps?.close();
+  jumps = null;
+  if (shown === 'world' && view !== 'world') listTop = $('#updates').scrollTop;
   state.tour = -1;
   document.body.className = view;
   renderHeader();
@@ -425,6 +435,7 @@ function render() {
     renderWorldControls();
     if (shown !== 'world') map.showWorld();
     updateWorld();
+    if (shown !== 'world') $('#updates').scrollTop = listTop;
     focus = $('#content');
   } else if (view === 'guide') {
     renderGuide(event);
@@ -480,6 +491,7 @@ function showLiveChange() {
 function setMode(mode) {
   if (mode === shownSource()) return;
   Object.assign(state, { mode, topic: '', severity: '', position: 1 });
+  listTop = 0;
   store.write('meridian-mode', mode);
   if (mode === 'live') refreshLive();
   if (['map', 'briefings'].includes(route().name)) render();
@@ -529,6 +541,8 @@ const actions = {
   save: (el) => toggleSaved(el.dataset.id),
   play: togglePlay,
   refresh: refreshLive,
+  jump: (el) => jumps?.to(el.dataset.jump),
+  'jump-back': () => jumps?.back(),
   'context-reload': () => loadContext(findEvent(route().id)),
   'context-retry': () => loadContext(findEvent(route().id), true),
   reset() {
@@ -550,6 +564,7 @@ const actions = {
 };
 
 document.addEventListener('click', (event) => {
+  if (event.target.closest('a')) jumps?.save(); // The browser’s Back button then returns to this place.
   const el = event.target.closest('[data-action]');
   if (el) actions[el.dataset.action](el);
   if (!event.target.closest('.search')) $('#results').hidden = true;
@@ -594,6 +609,7 @@ document.addEventListener('keydown', (event) => {
     if (inSearch) { $('#results').hidden = true; $('#search').focus(); }
     else if ($('.menu[open]')) { $('.menu').open = false; $('.menu summary').focus(); }
     else if (state.tour >= 0) actions['tour-end']();
+    else jumps?.back();
   }
   if (inSearch && ['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) {
     const links = [...document.querySelectorAll('#results a')];
