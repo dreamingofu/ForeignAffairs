@@ -182,7 +182,7 @@ export function countryPanel({ place, links, visible, chosen, directory, profile
     ${memberOf.length ? html`<p class="fine">Membership is shared with every other member, so it is not drawn as a line.</p>${memberOf.map((o) => organisationItem(o, place.slug, chosen, directory))}`
       : html`<p>${starting(place.name)} is in none of the 19 regional and political bodies we list.</p>`}
     <h2>Gaps</h2>
-    <p>Dated records centre on Cuba, Iran, Ukraine and the United States, and are selective even there. For most countries only archived trade figures are available. Records were reviewed on ${reviewed}.</p>`;
+    <p>Dated records centre on a few countries, such as Cuba, Iran, Japan, the Philippines, Ukraine and the United States, and are selective even there. For most countries only archived trade figures are available. Standalone records were reviewed on ${reviewed}. Each shared history gives its own review date.</p>`;
 }
 
 const tally = (values) => [...values.reduce((sums, v) => sums.set(v, (sums.get(v) ?? 0) + 1), new Map())].map(([v, n]) => `${n} ${v}`).join(', ');

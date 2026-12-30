@@ -28,7 +28,7 @@ Choices last until the page is reloaded. The story list beside the map always st
 - Subjects are English and Spanish keyword estimates from the headline and summary, even when a Spanish headline has no summary. Word boundaries include accented letters. A story can have several and stays while any of them is on. Without a match the topic decides.
 - Spanish names for the eight shipping routes are recognized alongside their English names.
 - Stories without a place are never on the map and are not counted.
-- Records centre on Cuba, Iran, Ukraine and the United States. A missing line does not mean that no tie exists.
+- Records centre on a few countries, such as Cuba, Iran, Japan, the Philippines, Ukraine and the United States. A missing line does not mean that no tie exists.
 - Records that ended before 2022 are left out. Treaties stay, each with its date. The rule is `isCurrent` in `ties.js`.
 - There is no background layer for humanitarian need or disasters, because the project holds no researched data for them.
 - Chokepoint marks show a general area. No positions of ships or forces are included.

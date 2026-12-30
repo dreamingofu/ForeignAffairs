@@ -1,6 +1,6 @@
 # Country Intelligence
 
-A searchable section at `countries.html`: 200 places, researched pages for China, Cuba, India, Iran, Pakistan, Russia, Ukraine and the United States, and shared histories for China and Russia, Cuba and Iran, and India and Pakistan.
+A searchable section at `countries.html`: 200 places, researched pages for China, Cuba, India, Iran, Japan, Pakistan, the Philippines, Russia, Ukraine and the United States, and shared histories for China and Russia, Cuba and Iran, India and Pakistan, and Japan and the Philippines.
 
 ## Run it
 
@@ -22,6 +22,7 @@ PORT=4196 npm run serve   # then open http://127.0.0.1:4196/countries.html
 | `countries.html#/cuba/iran`, `#/iran/cuba` | Shared history, from either side |
 | `countries.html#/china/russia`, `#/russia/china` | Shared history of China and Russia, from either side |
 | `countries.html#/india/pakistan`, `#/pakistan/india` | Shared history of India and Pakistan, from either side |
+| `countries.html#/japan/philippines`, `#/philippines/japan` | Shared history of Japan and the Philippines, from either side |
 | `countries.html#/cuba/iran/credit-line` | One dated entry |
 
 From the home page: **Countries** in the navigation, **Country Intelligence** in the Explore menu, or the search box.
@@ -33,7 +34,7 @@ From the home page: **Countries** in the navigation, **Country Intelligence** in
 | `src/countries/roster.js` | The 200 places, former names and UN status. Edit this by hand. |
 | `src/countries/directory.json`, `public/data/country-profiles.json` | Generated. Do not edit. |
 | `scripts/bake-countries.mjs` | Builds both generated files from a pinned Factbook revision |
-| `src/countries/deep/` | Researched entries, one file per country or pair. `sources.js` lists the Cuba and Iran sources and the review date; `sources-us-ukraine.js` lists the United States and Ukraine sources; `sources-china-russia.js` lists the China and Russia sources; `sources-india-pakistan.js` lists the India and Pakistan sources. |
+| `src/countries/deep/` | Researched entries, one file per country or pair. `sources.js` lists the Cuba and Iran sources and the review date; `sources-us-ukraine.js` lists the United States and Ukraine sources; `sources-china-russia.js` lists the China and Russia sources; `sources-india-pakistan.js` lists the India and Pakistan sources; `sources-japan-philippines.js` lists the Japan and Philippines sources and their own review date. |
 | `src/countries/evidence.js` | Evidence labels and the rules for using them |
 | `src/countries/lib.js`, `match.js` | Search, routes and links between countries |
 | `src/countries/views.js`, `main.js`, `countries.css` | The pages |
@@ -41,13 +42,14 @@ From the home page: **Countries** in the navigation, **Country Intelligence** in
 | `test/countries-us-ukraine.test.js` | Section, source, date-order and money rules for the United States and Ukraine |
 | `test/countries-china-russia.test.js` | Section, source, date-order, money, shared-history and dated-event rules for China, Russia and unnamed countries |
 | `test/countries-india-pakistan.test.js` | Section, source, date-order, money, shared-history and Indus Waters Treaty status rules for India and Pakistan |
+| `test/countries-japan-philippines.test.js` | Section, source, date-order and money rules for Japan and the Philippines, with signing kept apart from entry into force, promises from deliveries, and map directions |
 
 To rebuild the data: `node scripts/bake-countries.mjs`. It downloads the pinned revision and checks Wikipedia article titles.
 
 ## Coverage
 
 - All 193 UN members, both UN observer States (Holy See, Palestine), and Cook Islands, Kosovo, Niue, Taiwan and Western Sahara, each with a status line.
-- Every place except China, Cuba, India, Iran, Pakistan, Russia, Ukraine and the United States relies on one source: the archived CIA World Factbook. It is a US government view, in the public domain, and closed on 4 February 2026. The pages say so, and say that controversies were not researched.
+- Every place except China, Cuba, India, Iran, Japan, Pakistan, the Philippines, Russia, Ukraine and the United States relies on one source: the archived CIA World Factbook. It is a US government view, in the public domain, and closed on 4 February 2026. The pages say so, and say that controversies were not researched.
 - Countries without their own researched profile also show dated, sourced events from Meridian’s researched pages that name them, labelled as a partial selection rather than a full history.
 - Palestine combines two Factbook pages. Every value names the part it describes, because the two sets of figures cannot be merged.
 - "Countries named in this history" is a name match, not a judgement about the relationship.
@@ -107,6 +109,21 @@ The test checks that origins are named and differ. It cannot tell whether two or
 - Searching for both names returns `#/india/pakistan` first, ahead of individual timeline hits from any pair including `#/china/russia/sco`, independent of pair registration order.
 - In the shared ledger, the 1960 Article V payment obligation (`indus-waters`), the IMF facility (`imf-eff`), FY 2025–2026 central bank import payments (`trade-halt`, $203.8 million despite formal trade suspension) and hydroelectric project arbitration orders (`indus-award-2026`) are separated so non-comparable figures are never summed.
 - Review first for freshness, namely the Neutral Expert decision on Ratle and Kishenganga expected in July 2027, bilateral trade figures, IMF review disbursements, nuclear warhead estimates and GDP figures.
+
+### Japan and Philippines, 30 December 2026
+
+- The 1956 Reparations Agreement (UN Treaty Series volume 285, PDF page 32 onward) is an obligation of $550 million in goods and services. That Japan supplied all of it is Japan's own report of 1976, so that entry is attributed and has no label. No Philippine audit was found. The page makes no inference about individual claims. The BBC's figure of $800 million has no breakdown and is left out.
+- Signing and entry into force are separate entries. The access agreement was signed on 8 July 2024 and has been in force since 11 September 2025. The supply agreement was signed on 15 January 2026 and has been in force since 22 August 2026, the thirtieth day after notes were exchanged on 23 July. A Japanese defence ministry statement of 28 October 2026 gives July instead, which does not fit Article 7.
+- The access and supply agreements are not mutual defence treaties, so they do not appear under `alliance`.
+- The ¥600 million coastal radar grant of 3 November 2023 and the handover of 11 February 2026 are separate entries. No source gives the exact delivery date or shows that all five systems are working. The air surveillance radar delivered in October 2023 is a different project, a company's sale.
+- Loan sums are limits. The coast guard loan is given as ¥64.38 billion from the lender's notice, not as the dollar figure in news reports. Only the ¥30 billion disaster loan was reported as fully paid out. The ¥171.6 billion for March 2025 is our sum of five limits.
+- The five Abukuma-class warships rest on the word of the Philippine defence secretary. No contract, price or handover was found.
+- The UN committee's decision of 17 February 2023 on the Malaya Lolas is a finding against the Philippines, not Japan. It is Documented for the finding alone, and the page keeps the women's claim and the Philippine denial.
+- The opening of Rodrigo Duterte's trial on 30 November 2026 is Documented. The charges of murder and attempted murder are Alleged. He pleaded not guilty and is presumed innocent. Later hearings were not reviewed.
+- Some pages could not be opened from the terminal used for this research. The supervisor read these originals and confirmed what is cited: five Japanese foreign ministry notices (`press4e_003330`, `pressite_000001_01536`, `pressite_000001_01720`, `pressite_000001_02533` and `faq16`), Article 7 of the supply agreement, the International Criminal Court's notice that the trial had opened, and the embassy's page on the radar handover.
+- Other Japanese foreign ministry texts are cited through The World and Japan Database of the University of Tokyo, which republishes them. Two are in Japanese only.
+- Gaps: Philippine government and Senate pages, the 2020 air radar contract, sums drawn and repaid on most loans, the first subway loan of 2018, entry into force of the 1979 trade treaty and the 2026 tax convention, and security aid agreed in November 2026, which was seen only in headlines.
+- Review first: the warship transfer, later security grants, the sea boundary talks, the Duterte trial, subway progress and GDP figures.
 
 ## Adding a researched country
 

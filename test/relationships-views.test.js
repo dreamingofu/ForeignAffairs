@@ -209,6 +209,7 @@ const NARROW = [
   ['canada', 'ukraine', 'arms', ['Eight Leopard 2A4 tanks from Canada']],
   ['japan', 'united-states', 'alliance', ['Mutual security treaty']],
   ['cuba', 'iran', 'arms', ['US officials say Iran supplied Cuba with drones']],
+  ['japan', 'philippines', 'arms', ['Manila announces a deal for five used Japanese warships', 'Five coastal radar systems are handed over', 'Japan agrees its first security grant, for coastal radar', 'First Japanese air surveillance radar is delivered', 'Donated TC-90 aircraft reach the Philippine Navy']],
   ['india', 'pakistan', 'conflict', ['Kargil fighting and political rupture', 'The 1965 war']],
 ];
 
@@ -240,10 +241,20 @@ test('without a filter each record has its narrowest type, also in the overview 
   assert.match(sample('Cuba and Iran'), /Arms transfers/);
 });
 
+test('the gaps note does not give shared histories the review date of the standalone records', () => {
+  const text = words(country('japan'));
+  assert.match(text, /Standalone records were reviewed on \d+ \w+ \d{4}\. Each shared history gives its own review date\./);
+  assert.doesNotMatch(text, /(?<!Standalone )[Rr]ecords were reviewed on/);
+});
+
 test('the key counts a record under every filter that finds it', () => {
-  const key = String(typeKey(linksFor('japan', { directory, profiles }), []));
-  for (const type of ['security', 'alliance']) assert.match(key, new RegExp(`data-type="${type}" aria-pressed="false" >[\\s\\S]*?aria-label="1 partner"`), type);
-  assert.match(key, /data-type="arms"[^>]*disabled/);
+  const keyFor = (slug) => String(typeKey(linksFor(slug, { directory, profiles }), []));
+  const counts = (key, type, label) => assert.match(key, new RegExp(`data-type="${type}" aria-pressed="false" >(?:(?!</button>)[\\s\\S])*?aria-label="${label}"`), type);
+  for (const type of ['security', 'alliance']) counts(keyFor('australia'), type, '1 partner');
+  assert.match(keyFor('australia'), /data-type="arms"[^>]*disabled/);
+  // The United States and the Philippines. Only the first has a defence treaty with Japan.
+  counts(keyFor('japan'), 'security', '2 partners');
+  for (const type of ['alliance', 'arms', 'conflict']) counts(keyFor('japan'), type, '1 partner');
 });
 
 test('an allegation keeps its label, both sides and stage under the arms filter', () => {

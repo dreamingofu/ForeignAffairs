@@ -118,9 +118,10 @@ test('Iranian credit is described as agreed, not as paid', () => {
   }
 });
 
-test('three armed clashes in shared histories are found under conflict', () => {
+test('armed clashes in shared histories are found under conflict', () => {
   assert.deepEqual(found('india', 'pakistan', 'conflict').sort(), ['india/pakistan/kargil-1999', 'india/pakistan/war-1965']);
   assert.deepEqual(found('china', 'russia', 'conflict'), ['china/russia/zhenbao']);
+  assert.deepEqual(found('philippines', 'japan', 'conflict').sort(), ['japan/philippines/battle-of-manila', 'japan/philippines/invasion']);
 });
 
 /* ---------- Transfers ---------- */

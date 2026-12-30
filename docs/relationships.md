@@ -50,7 +50,7 @@ A record has one `type`. It may also have a narrower one in `also`, and then bot
 | --- | --- | --- |
 | Arms transfers | `security` | `arms` |
 | Mutual defence treaties of the United States with Japan, South Korea, the Philippines and Australia | `security` | `alliance` |
-| The 1965 war, Kargil in 1999 and Zhenbao Island in 1969, from shared histories | `security` | `conflict` |
+| The 1965 war, Kargil in 1999, Zhenbao Island in 1969, and Japan's attack on the Philippines in 1941 and the Battle of Manila in 1945, from shared histories | `security` | `conflict` |
 
 Older addresses with `type=security` therefore still find everything they found before. The world map's defence layer reads `type`, so it keeps these records too.
 
@@ -80,6 +80,8 @@ A record may have `transfer: { from, to, stage }`. The direction is always writt
 - US military aid to Ukraine is a commitment that covers services as well as weapons, so it is found under `security` and not under `arms`.
 - The UK loan of 2025 is for military equipment, but it is money, so it is found under `money`.
 - Soviet support for Cuba has no transfer, because the Soviet Union was not Russia. Venezuelan oil for Cuban doctors has none, because it went both ways.
+- Transfers from Japan to the Philippines come from their shared history. Reparations appear twice: `Committed` for the 1956 agreement and `Delivered` for Japan's own report of 1976. The coastal radars also appear twice, as a grant in 2023 and a handover in 2026. They must not be added together.
+- Patrol ships for the Philippine Coast Guard are found under `security` and not under `arms`, because the coast guard is a civilian service. The five used warships are `Pledged`, because only an announcement was found.
 - `alliance` holds only the four treaties above. Security agreements without a promise to act against an attack stay under `security`. NATO and other bodies are listed as organisations.
 
 Seven records were added from primary sources. They are examples and not a list of all transfers.
@@ -100,7 +102,7 @@ Seven records were added from primary sources. They are examples and not a list 
 
 | Layer | Source | Limits |
 | --- | --- | --- |
-| Dated records | Cited on each entry | Centred on Cuba, Iran, Ukraine and the United States, with a few transfers elsewhere. Selective even there. |
+| Dated records | Cited on each entry | Centred on Cuba, Iran, Ukraine and the United States and on the shared histories of China and Russia, India and Pakistan, and Japan and the Philippines, with a few transfers elsewhere. Selective even there. |
 | Top trade partners | Archived CIA World Factbook, closed 4 February 2026 | Rounded shares, mostly for 2023. Top partners only, as each country's page listed them. |
 | Organisations | The body's own list, or a foreign ministry or the EU where that list could not be opened | 19 regional and political bodies. Suspended members may be included. |
 
