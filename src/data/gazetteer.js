@@ -239,6 +239,10 @@ Jordan|Jordania,jordano,jordana
 Turkey|Turquía,Estambul,turco,turca,turcos
 Ukraine|Ucrania,ucraniano,ucraniana,ucranianos
 Kyiv, Ukraine|Kiev
+Kharkiv, Ukraine|Járkov
+Odesa, Ukraine|Odesa
+Zaporizhzhia, Ukraine|Zaporiyia
+Lviv, Ukraine|Leópolis
 Jerusalem|Jerusalén
 Belarus|Bielorrusia
 Poland|Polonia,Varsovia,polaco,polaca

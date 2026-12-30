@@ -21,6 +21,7 @@ import { html, raw } from './lib/html.js';
 import { liveMessage } from './lib/live-message.js';
 import { createLiveUpdates } from './lib/live-updates.js';
 import { startingMode } from './lib/mode.js';
+import { compareCoverage, describeWording, latencyDetail } from './lib/provenance.js';
 import { keepPlace, paint } from './lib/redraw.js';
 import { createMap, insetMarkup } from './map.js';
 
@@ -36,18 +37,19 @@ const store = {
 };
 
 const state = {
-  mode: startingMode(store.read('meridian-mode', null)),
+  mode: startingMode(store.read('meridian-mode', null), location.search),
   hours: 24, topic: '', severity: '', query: '', position: 1, playing: false, tour: -1, satellite: false,
   saved: store.read('meridian-saved', []),
   // `items` is the current feed. `all` adds the archive, for the timeline, search and old links.
-  live: { items: [], all: [], archive: takeArchive(), sources: [], checkedAt: null, error: null, refreshing: false },
+  live: { items: [], all: [], archive: takeArchive(), sources: [], status: null, checkedAt: null, error: null, refreshing: false },
 };
 
 const allEvents = () => (state.mode === 'live' ? state.live.all : demoEvents);
 const liveStory = (id) => toStories(state.live.all.filter((e) => e.id === id), state.live.all)[0];
 /** A bookmark covers its whole group, so it still shows when newer coverage takes the headline. */
 const savedCopy = (id) => {
-  const ids = [id, ...(liveStory(id)?.coverage ?? []).map((c) => c.id)];
+  const story = liveStory(id);
+  const ids = [id, ...(story?.coverage ?? []).map((c) => c.id), ...(story?.aliases ?? [])];
   return state.saved.find((e) => ids.includes(e.id));
 };
 const findEvent = (id) => demoEvents.find((e) => e.id === id) ?? liveStory(id) ?? savedCopy(id);
@@ -82,14 +84,46 @@ const publisher = (e) => (isLive(e) ? byline(e.source) : 'Illustrative');
 /** Bookmarks from before sources existed have no coverage list, only their own BBC link. */
 const coverageOf = (e) => e.coverage ?? [e];
 
-/** One link per original article, for lists. */
+const cueTitle = (flag) => (flag.from === 'source'
+  ? `Source role “${flag.cue}”. Not independent confirmation.`
+  : `Wording cue “${flag.cue}” in the ${flag.from}. Meridian marks wording, not truth.`);
+
+function flagChips(flags) {
+  if (!flags.length) return '';
+  return html`<ul class="wording-flags" aria-label="Source and wording cues">${flags.map((f) => html`<li class="flag flag-${f.kind}" title="${cueTitle(f)}">${f.label}</li>`)}</ul>`;
+}
+
+/** Compact provenance line for desktop story lists and briefings. */
+function provenanceLine(e) {
+  const flags = describeWording(e.title, e.summary, e.source);
+  const comparison = compareCoverage(e);
+  const note = comparison.hasDisputed && !flags.some((f) => f.kind === 'disputed')
+    ? 'Disputed wording appears in another report.'
+    : '';
+  if (!flags.length && !note) return '';
+  return html`<div class="provenance-row">${flagChips(flags)}${note && html`<span class="fine">${note}</span>`}</div>`;
+}
+
+/** Credit for Global Voices stories where a summary is shown, linking the CC BY 3.0 licence. */
+function authorCredit(item) {
+  if (item?.source !== 'globalvoices') return '';
+  const author = typeof item.author === 'string' ? item.author.trim() : '';
+  return html`${author ? `By ${author}, ` : ''}Global Voices under <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener noreferrer">CC BY 3.0</a>.`;
+}
+
+/** One link per original article, with concise provenance comparison for lists. */
 function originals(e) {
   const list = coverageOf(e);
-  return html`<p class="fine originals">${list.length > 1 && html`<span>${list.length} articles, ${publishersText(e)}. Similar headlines, likely the same event.</span> `}Read at ${list.map((c, i) => {
+  const comparison = compareCoverage(e);
+  const span = comparison.total > 1 && comparison.publisherCount + comparison.officialCount > 0;
+  const credit = authorCredit(e);
+  return html`<p class="fine originals">${span && html`<span>${list.length} articles, ${publishersText(e)}. ${comparison.copies.length > 0 ? 'Identical headlines appear at more than one publisher.' : comparison.wordingDiffers ? 'Wording differs across headlines.' : 'Similar headlines.'}${comparison.tollsDiffer ? ' Death counts differ across reports.' : ''} Grouped text does not confirm the event.</span> `}Read at ${list.map((c, i) => {
     const link = safeLink(c.link, c.source);
     const name = sourceName(c.source);
-    return html`${i > 0 && ' · '}${link ? html`<a href="${link}" target="_blank" rel="noopener noreferrer" title="${c.title}" aria-label="${name}: ${c.title}">${name}</a>` : name}`;
-  })}</p>`;
+    const label = byline(c.source);
+    const by = c.id !== e.id && c.source === 'globalvoices' && typeof c.author === 'string' && c.author.trim() ? ` by ${c.author.trim()}` : '';
+    return html`${i > 0 && ' · '}${link ? html`<a href="${link}" target="_blank" rel="noopener noreferrer" title="${c.title} (${label}${by})" aria-label="${label} ${c.title}">${name}</a>` : name}${by}`;
+  })}${credit && html` ${credit}`}</p>`;
 }
 /** Publication and observation are different times, so each is named. */
 const archiveNote = (e) => e.archived && html`<p class="fine archived"><span class="tag">Archived</span> ${statedTime(e)} ${e.archivedAt ? `First seen by Meridian ${stamp(e.archivedAt)}.` : 'Time first seen not recorded.'} ${state.live.sources.some((s) => s.id === e.source && s.fetchedAt !== null) ? 'Not in the publisher’s current feed.' : 'The publisher’s feed is not available now.'}</p>`;
@@ -232,17 +266,26 @@ function sourceStatus(source) {
   return html`<li class="${status?.error ? 'failed' : ''}"><a href="${source.home}" target="_blank" rel="noopener noreferrer">${source.name}</a> ${note}</li>`;
 }
 
+function sourceTimingList() {
+  const rows = sources
+    .map((source) => ({ source, timing: latencyDetail(state.live.status, source.id) }))
+    .filter((entry) => entry.timing);
+  if (!rows.length) return '';
+  return html`<ul class="fine latency-list" aria-label="Publication to detection timing">${rows.map(({ source, timing }) => html`<li><strong>${source.name}</strong> ${timing.samples > 0 ? `${timing.medianText} median (${timing.samples} recent)` : 'not measured yet'}</li>`)}</ul>`;
+}
+
 function liveStatus() {
   const { live } = state;
   const loaded = live.sources.filter((s) => s.fetchedAt !== null);
   const failed = live.sources.some((s) => s.error);
+  const timing = sourceTimingList();
   const archive = loaded.length + live.archive.items.length > 0 && html`<p class="fine archive-status">${archiveSummary(live.archive, { now: Date.now(), hours: state.hours, count: live.all.length - live.items.length })} The timeline plays headlines back by publication time.</p>`;
   const open = Boolean($('.archive-note[open]')); // Redrawn on every refresh, so an open note stays open.
   return html`<div class="source ${live.error || failed ? 'problem' : ''}">
     <p class="source-now">${liveMessage(live, updates.connection)} <button data-action="refresh" ${live.refreshing ? raw('aria-disabled="true"') : ''}>${live.refreshing ? 'Refreshing…' : 'Refresh'}</button></p>
     <ul class="fine" aria-label="Sources and when each was last received">${sources.map(sourceStatus)}</ul>
     <p class="fine">Places, severity and grouping are keyword estimates by Meridian, not the publishers’. For earthquakes, USGS gives the position and Meridian rates no severity. Nothing here has been checked by Meridian.</p>
-    ${archive && (live.archive.error || !live.archive.supported ? archive : html`<details class="archive-note" ${raw(open ? 'open' : '')}><summary>Timeline and archive</summary>${archive}</details>`)}
+    ${(archive || timing) && (live.archive.error || !live.archive.supported ? html`${archive}${timing}` : html`<details class="archive-note" ${raw(open ? 'open' : '')}><summary>${timing ? 'Timing and archive' : 'Timeline and archive'}</summary>${timing}${archive}</details>`)}
   </div>`;
 }
 
@@ -250,7 +293,7 @@ function storyRow(e) {
   return html`<article class="row">
     <h3>${severityDot(e)}<a href="#/story/${e.id}">${e.title}</a> <span class="meta">· ${isLive(e) && `${publisher(e)} · `}${time(e)}</span></h3>
     <p>${e.summary}</p>
-    ${isLive(e) && html`<p class="fine">${severityText(e)} · ${placeNote(e)}</p>${archiveNote(e)}${originals(e)}`}
+    ${isLive(e) && html`${provenanceLine(e)}<p class="fine">${severityText(e)} · ${placeNote(e)}</p>${archiveNote(e)}${originals(e)}`}
   </article>`;
 }
 
@@ -272,7 +315,7 @@ function renderUpdates(events) {
         ${lead.image && html`<a class="crop" href="#/story/${lead.id}" tabindex="-1" aria-hidden="true"><img class="${lead.photo ? '' : 'relief'}" src="${lead.photo ?? lead.image}" alt="" /></a>`}
         <h2 class="${lead.title.length > 60 ? 'long' : ''}"><a href="#/story/${lead.id}">${lead.title}</a></h2>
         <p>${lead.summary}</p>
-        ${live && html`<p class="fine">${placeNote(lead)}</p>${archiveNote(lead)}${originals(lead)}`}
+        ${live && html`${provenanceLine(lead)}<p class="fine">${placeNote(lead)}</p>${archiveNote(lead)}${originals(lead)}`}
         ${term && html`<a class="term-card" href="#/story/${lead.id}">${icons.book}<span><strong>What’s ${/^(sanctions|war|international|food|collective|humanitarian|inflation|loss|El)/i.test(term.term) ? '' : /^[aeiou]/i.test(term.term) ? 'an ' : 'a '}${term.term === 'El Niño' ? term.term : term.term[0].toLowerCase() + term.term.slice(1)}?</strong>${term.definition}</span></a>`}
       </article>
       ${(older ? current : rest).map(storyRow)}
@@ -291,15 +334,34 @@ function updateWorld() {
 
 /* ---------- Field guide ---------- */
 
-/** The other articles in this group, each with its own headline, time and link. */
+/** Coverage comparison for every article in this group, with role, timing offset and wording differences. */
 function relatedCoverage(e) {
-  const others = coverageOf(e).filter((c) => c.id !== e.id);
-  return html`<h2 class="label-heading">Similar coverage</h2>
-    <ul class="coverage">${others.map((c) => {
+  const comparison = compareCoverage(e);
+  return html`<h2 class="label-heading">Coverage comparison</h2>
+    <p class="fine">${comparison.summary}</p>
+    <ul class="coverage">${comparison.items.map((c) => {
       const link = safeLink(c.link, c.source);
-      return html`<li>${link ? html`<a href="${link}" target="_blank" rel="noopener noreferrer">${c.title}</a>` : c.title} <span class="fine">${byline(c.source)} · ${time(c)}</span></li>`;
-    })}</ul>
-    <p class="fine">${others.length + 1} articles from ${publishersText(e)}, grouped by similar headlines. They may describe different events or share one agency report.</p>`;
+      const current = c.id === e.id;
+      return html`<li class="coverage-item ${current ? 'is-current' : ''}">
+        <div class="coverage-title">${link ? html`<a href="${link}" target="_blank" rel="noopener noreferrer">${c.title}</a>` : c.title}</div>
+        <div class="coverage-meta fine">${byline(c.source)} · ${time(c)} · ${c.offsetText}${current ? html` <span class="flag flag-current">Viewing</span>` : ''}${authorCredit(c) && html` · ${authorCredit(c)}`}</div>
+        ${flagChips(c.flags)}
+        ${c.uniqueTerms.length > 0 && html`<p class="fine coverage-terms">Unique words ${c.uniqueTerms.join(', ')}</p>`}
+      </li>`;
+    })}</ul>`;
+}
+
+function guideWordingNote(e) {
+  const flags = describeWording(e.title, e.summary, e.source);
+  if (!flags.length) return '';
+  const cues = flags.map((f) => (f.from === 'source' ? `source role “${f.cue}”` : `“${f.cue}” in ${f.from}`));
+  return html`<div class="provenance-detail">${flagChips(flags)}<p class="fine">Based on ${inWords.format(cues)}. Meridian marks wording cues and source roles, not whether a claim is true.</p></div>`;
+}
+
+function sourceTimingNote(e) {
+  const timing = latencyDetail(state.live.status, e.source);
+  if (!timing) return '';
+  return html`<details class="source-timing"><summary>Source detection timing</summary><p class="fine">${timing.summary}</p></details>`;
 }
 
 function severityView(e) {
@@ -346,7 +408,7 @@ function renderGuide(e) {
       <p class="kicker">${live ? publisher(e) : 'Field guide'} <span>${live ? time(e) : `${pad(e.number)} / ${pad(demoEvents.length)}`}</span>${!live && html`<em class="tag">Illustrative story</em>`}</p>
       <h1 tabindex="-1" data-section="story" class="${e.title.length > 70 ? 'long longer' : e.title.length > 46 ? 'long' : ''}">${e.title}</h1>
       <p class="body">${e.body ?? e.summary}</p>
-      ${live && html`${archiveNote(e)}${severityView(e)}<p class="fine">${located}</p>${sourceNote(e.source) && html`<p class="fine">${e.occurredAt && `${statedTime(e)} `}${sourceNote(e.source)}</p>`}`}
+      ${live && html`${guideWordingNote(e)}${archiveNote(e)}${severityView(e)}<p class="fine">${located}</p>${(sourceNote(e.source, e) || authorCredit(e)) && html`<p class="fine">${e.occurredAt && `${statedTime(e)} `}${sourceNote(e.source, e)}${authorCredit(e) && html`${sourceNote(e.source, e) ? ' ' : ''}${authorCredit(e)}`}</p>`}${sourceTimingNote(e)}`}
       ${live && coverageOf(e).length > 1 && relatedCoverage(e)}
       <hr />
       ${live && whyView(e, term)}
@@ -413,7 +475,7 @@ function renderBriefings(saved) {
     stories: html`${events.length ? html`<div class="briefings">${events.map((e) => html`<article>
       <p class="severity">${severityDot(e)}<strong>${e.topic}</strong> <span class="meta">· ${publisher(e)} · ${time(e)}</span>${saveButton(e)}</p>
       <h2><a href="#/story/${e.id}">${e.title}</a></h2><p>${e.summary}</p>
-      ${isLive(e) && html`<p class="fine">${severityText(e)} · ${placeNote(e)}</p>${originals(e)}`}
+      ${isLive(e) && html`${provenanceLine(e)}<p class="fine">${severityText(e)} · ${placeNote(e)}</p>${originals(e)}`}
       ${glossary[e.term] && html`<p class="fine">Key term: <a href="#/glossary/${e.term}">${glossary[e.term].term}</a></p>`}
     </article>`)}</div>`
     : saved ? html`<p>Nothing saved yet. Open a story and choose the bookmark to keep it here.</p>` : ''}`,
@@ -488,8 +550,22 @@ const updates = createLiveUpdates({ url: '/api/news/stream', load: loadLive, onC
 /** Live news is followed only while it can be seen. */
 const followLive = () => updates.set(state.mode === 'live' && !document.hidden);
 
+async function loadStatus() {
+  try {
+    const response = await fetch('/api/news/status', { signal: AbortSignal.timeout(LOAD_LIMIT) });
+    if (!response.ok) return;
+    const data = await response.json();
+    if (!Array.isArray(data?.sources)) return;
+    state.live.status = data;
+    showLiveChange();
+  } catch {
+    // Timing details are optional and never block headlines.
+  }
+}
+
 async function loadLive() {
   const { live } = state;
+  loadStatus();
   try {
     const response = await fetch('/api/news', { signal: AbortSignal.timeout(LOAD_LIMIT) });
     const data = await response.json();
