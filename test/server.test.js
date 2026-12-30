@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'vite';
@@ -60,7 +60,20 @@ async function checkNews(origin, feeds) {
   assert.deepEqual(Object.keys(body), ['items', 'sources', 'archiveItems', 'archiveSince', 'archiveError']);
   assert.deepEqual(body.items.map((i) => i.title), ['From bbc', 'From aljazeera', 'From dw']);
   await Promise.all([1, 2, 3].map(() => fetch(`${origin}/api/news`).then((r) => r.text())));
+  const status = await (await fetch(`${origin}/api/news/status`)).json();
+  assert.deepEqual([status.collector.state, status.sources.map((s) => s.items)], ['running', [1, 1, 1, 0]]);
   assert.equal(feeds.calls, sources.length, 'pages cause no feed requests');
+}
+
+/** A running production server. */
+async function listen(t) {
+  const feeds = fakeFeeds();
+  const root = folder(t);
+  const app = createApp({ service: feeds.createService(), root });
+  t.after(() => app.shutdown());
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  return { app, feeds, root, origin: `http://127.0.0.1:${app.server.address().port}` };
 }
 
 test('the production server collects from the moment it listens and lets go of everything on shutdown', { timeout: 20e3 }, async (t) => {
@@ -74,6 +87,7 @@ test('the production server collects from the moment it listens and lets go of e
   const origin = `http://127.0.0.1:${app.server.address().port}`;
   const stream = await openStream(origin);
   assert.match(stream.response.headers.get('content-type'), /^text\/event-stream/);
+  assert.equal(stream.response.headers.get('x-accel-buffering'), 'no', 'a proxy must pass messages on at once');
   await stream.until(/^:/);
   await checkNews(origin, feeds);
 
@@ -96,6 +110,24 @@ test('the production server still serves the built site and nothing outside it',
   assert.deepEqual(await read('/'), [200, 'text/html; charset=utf-8', 'no-cache', '<!doctype html><title>Map</title>']);
   assert.deepEqual(await read('/assets/a.js'), [200, 'text/javascript', 'max-age=31536000, immutable', 'export {};']);
   for (const path of ['/missing', '/assets', '/..%2f..%2fetc%2fpasswd', '/%E0%A4%A', '/api/news/other']) assert.equal((await read(path))[0], 404, path);
+});
+
+test('a health check answers without touching the news', { timeout: 20e3 }, async (t) => {
+  const { feeds, origin } = await listen(t);
+  const get = await fetch(`${origin}/healthz`);
+  assert.deepEqual([get.status, get.headers.get('cache-control'), await get.text()], [200, 'no-store', 'ok']);
+  const head = await fetch(`${origin}/healthz`, { method: 'HEAD' });
+  assert.deepEqual([head.status, head.headers.get('content-length'), await head.text()], [200, '2', '']);
+  const post = await fetch(`${origin}/healthz`, { method: 'POST' });
+  assert.deepEqual([post.status, post.headers.get('allow')], [405, 'GET, HEAD']);
+  assert.equal(feeds.calls, sources.length, 'only what the collector asked for itself');
+});
+
+test('a file that cannot be opened ends one response, not the server', { timeout: 20e3, skip: process.getuid?.() === 0 && 'root can open everything' }, async (t) => {
+  const { origin, root } = await listen(t);
+  chmodSync(join(root, 'assets', 'a.js'), 0);
+  await assert.rejects(async () => (await fetch(`${origin}/assets/a.js`)).text());
+  assert.equal((await fetch(origin)).status, 200);
 });
 
 test('the development server does the same, and a restart leaves one collector', { timeout: 60e3 }, async (t) => {

@@ -60,6 +60,9 @@ function createSource(source, { fetch, now, onResult }) {
   let cache = null; // The last good answer, with the headers needed to confirm it later.
   let failure = null;
   let failures = 0;
+  let attemptedAt = null;
+  let duration = null;
+  let dueAt = null; // Null while a request is on its way.
   let timer = null;
   let controller = null;
   let stopped = false;
@@ -84,6 +87,8 @@ function createSource(source, { fetch, now, onResult }) {
   }
 
   async function refresh() {
+    attemptedAt = now();
+    dueAt = null;
     controller = new AbortController();
     const { signal } = controller;
     const limit = setTimeout(() => controller.abort(new Error(`The feed did not answer within ${TIMEOUT / 1000} seconds`)), TIMEOUT);
@@ -103,6 +108,8 @@ function createSource(source, { fetch, now, onResult }) {
     } finally {
       clearTimeout(limit);
     }
+    duration = now() - attemptedAt;
+    dueAt = now() + wait;
     timer = setTimeout(refresh, wait);
     onResult(observed ? cache : null);
   }
@@ -111,6 +118,7 @@ function createSource(source, { fetch, now, onResult }) {
     start: refresh,
     stop() {
       stopped = true;
+      dueAt = null;
       clearTimeout(timer);
       controller?.abort();
     },
@@ -124,6 +132,28 @@ function createSource(source, { fetch, now, onResult }) {
         error: failure ?? (cache ? null : 'The feed has not answered yet'),
       },
     }),
+    /** For the public status, so it says how often a feed failed but never why. */
+    describe: () => ({
+      id: source.id,
+      lastAttemptAt: attemptedAt,
+      lastSuccessAt: cache?.fetchedAt ?? null,
+      nextDueAt: dueAt,
+      durationMs: duration,
+      items: cache?.items.length ?? 0,
+      consecutiveFailures: failures,
+    }),
+  };
+}
+
+/** Delays in milliseconds. The 95th percentile is the nearest measured one, so with few samples it is the slowest. */
+function summarize(delays) {
+  const sorted = delays.toSorted((a, b) => a - b);
+  const { length } = sorted;
+  if (!length) return { samples: 0, medianMs: null, p95Ms: null };
+  return {
+    samples: length,
+    medianMs: Math.round((sorted[(length - 1) >> 1] + sorted[length >> 1]) / 2),
+    p95Ms: sorted[Math.ceil(length * 0.95) - 1],
   };
 }
 
@@ -137,13 +167,16 @@ export function createNewsService({ fetch = globalThis.fetch, now = () => Date.n
   const subscribers = new Set();
   const unsaved = new Map(); // Sightings the archive has not accepted yet, by article id.
   const ready = Promise.withResolvers();
+  const watchedSince = new Map(); // When each source first loaded in this run.
   let saved = true;
-  let started = false;
+  let sightings = null; // Read for the status at most once per feed result.
+  let startedAt = null;
   let stopped = false;
 
   /** Also runs after a failed fetch, which prunes the archive and retries what an earlier write left. */
   function save(observed) {
     if (!archive) return;
+    sightings = null;
     const time = now();
     for (const item of observed?.items ?? []) {
       unsaved.set(item.id, { item, firstSeen: unsaved.get(item.id)?.firstSeen ?? observed.fetchedAt, lastSeen: observed.fetchedAt });
@@ -154,14 +187,17 @@ export function createNewsService({ fetch = globalThis.fetch, now = () => Date.n
   }
 
   function onResult(observed) {
+    for (const { id, lastSuccessAt } of readers.map((r) => r.describe())) {
+      if (lastSuccessAt !== null && !watchedSince.has(id)) watchedSince.set(id, lastSuccessAt);
+    }
     save(observed);
     if (readers.some((r) => r.read().status.fetchedAt !== null) || readers.every((r) => r.answered())) ready.resolve();
     for (const { change } of subscribers) change();
   }
 
   function start() {
-    if (started || stopped) return;
-    started = true;
+    if (startedAt !== null || stopped) return;
+    startedAt = now();
     for (const reader of readers) reader.start();
   }
 
@@ -172,8 +208,37 @@ export function createNewsService({ fetch = globalThis.fetch, now = () => Date.n
     return { archiveItems: stored.items, archiveSince: stored.since, archiveError: !saved || !stored.ok };
   }
 
+  /**
+   * The time from an article's publication to this server's first sight of it, as far as it can be told.
+   * Only articles published after the source first loaded in this run count. Anything older was in the first
+   * snapshot, was missed while the server was down, or was added late with an old date.
+   */
+  function latency(id) {
+    const since = watchedSince.get(id) ?? null;
+    const delays = since === null ? [] : (sightings?.rows ?? [])
+      .filter((row) => row.source === id && row.publishedAt > since && row.publishedAt <= row.firstSeen)
+      .map((row) => row.firstSeen - row.publishedAt);
+    return { since, ...summarize(delays) };
+  }
+
   return {
     start,
+
+    /** Freshness and health for a public page: numbers only, no addresses, paths or error texts. Starts nothing. */
+    status() {
+      if (archive && startedAt !== null && !stopped) sightings ??= archive.firstSightings();
+      const described = readers.map((r) => r.describe());
+      return {
+        now: now(),
+        collector: {
+          state: stopped ? 'stopped' : startedAt === null ? 'idle' : 'running',
+          startedAt,
+          degraded: described.some((s) => s.consecutiveFailures > 0),
+        },
+        archive: { enabled: archive !== null, degraded: !saved || sightings?.ok === false, unsaved: unsaved.size },
+        sources: described.map((s) => ({ ...s, latency: latency(s.id) })),
+      };
+    },
 
     /** Ends everything this service holds. It cannot be started again. */
     stop() {
@@ -212,13 +277,24 @@ function refused(request, response) {
   return true;
 }
 
+function sendJson(response, status, body) {
+  response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  response.end(JSON.stringify(body));
+}
+
 /** `GET /api/news` */
 export function newsHandler(service) {
   return async (request, response) => {
     if (refused(request, response)) return;
     const { status, body } = await service.get();
-    response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-    response.end(JSON.stringify(body));
+    sendJson(response, status, body);
+  };
+}
+
+/** `GET /api/news/status` */
+export function statusHandler(service) {
+  return (request, response) => {
+    if (!refused(request, response)) sendJson(response, 200, service.status());
   };
 }
 
@@ -234,7 +310,8 @@ export function streamHandler(service) {
       clearInterval(heartbeat);
       leave();
     });
-    response.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store' });
+    // The last header tells nginx and similar proxies to pass each message on at once.
+    response.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
     send(': connected\n\n'); // Sends the headers now, so the browser reports the stream as open.
     leave = service.subscribe({ change: () => send('data: change\n\n'), close: () => response.end() });
   };
