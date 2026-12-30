@@ -1,0 +1,408 @@
+/* Historical World Bank indicators block. Every rule is scoped under .trends. */
+.trends {
+  margin: 22px 0 24px;
+  padding: 20px 0 18px;
+  border: 1px solid var(--line);
+  border-width: 1px 0;
+  font-family: var(--ui);
+  color: var(--ink);
+}
+.trends.trends-unavailable {
+  padding-bottom: 16px;
+}
+.trends .trends-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 18px;
+}
+.trends .trends-heading {
+  margin: 0;
+  font: 700 21.5px/1.25 var(--display);
+  letter-spacing: -0.008em;
+  color: var(--navy);
+}
+.trends .trends-ranges {
+  display: inline-flex;
+  gap: 4px;
+  padding: 2px;
+  border-radius: 6px;
+  background: #edf2f6;
+}
+.trends .trends-ranges button {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--soft);
+  font: 500 13.5px/1 var(--ui);
+  white-space: nowrap;
+}
+.trends .trends-ranges button:hover {
+  color: var(--navy);
+}
+.trends .trends-ranges button[aria-pressed='true'] {
+  background: var(--navy);
+  color: #fff;
+}
+.trends .trends-lead {
+  margin: 9px 0 14px;
+  max-width: 72ch;
+  font: 400 14px/1.48 var(--ui);
+  color: var(--soft);
+}
+
+/* Interactive year inspector */
+.trends .trends-inspect {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 10px 14px 12px;
+  border-radius: 7px;
+  background: #f4f7fa;
+  border: 1px solid #d9e1e8;
+}
+.trends .trends-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font: 600 13px/1.2 var(--ui);
+  color: var(--navy);
+}
+.trends .trends-slider-row label {
+  flex: none;
+}
+.trends .trends-slider-row input[type='range'] {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--navy);
+  cursor: pointer;
+}
+.trends .trends-readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 18px;
+  font: 400 13.5px/1.35 var(--ui);
+  font-variant-numeric: tabular-nums;
+}
+.trends .trends-readout-year {
+  font-weight: 700;
+  color: var(--navy);
+  min-width: 3.1em;
+}
+.trends .trends-readout-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.trends .trends-swatch {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: none;
+}
+.trends .trends-readout-label {
+  color: var(--soft);
+}
+.trends .trends-readout-item strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.trends .trends-readout-item strong.is-missing {
+  color: var(--soft);
+  font-weight: 400;
+}
+
+/* Stacked editorial charts */
+.trends .trends-charts {
+  display: grid;
+  gap: 18px;
+}
+.trends .trends-chart {
+  margin: 0;
+  padding: 0 0 14px;
+  border-bottom: 1px solid #e4e9ee;
+}
+.trends .trends-chart:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.trends .trends-chart-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin-bottom: 6px;
+}
+.trends .trends-chart-title {
+  font: 700 16px/1.3 var(--display);
+  color: var(--navy);
+  margin-right: 8px;
+}
+.trends .trends-chart-unit {
+  font: 400 13px/1.3 var(--ui);
+  color: var(--soft);
+}
+.trends .trends-chart-stat {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  font-variant-numeric: tabular-nums;
+}
+.trends .trends-chart-stat strong {
+  font: 700 17px/1.2 var(--display);
+  color: var(--ink);
+}
+.trends .trends-stat-meta {
+  font: 400 12.5px/1.3 var(--ui);
+  color: var(--soft);
+}
+.trends .trends-svg {
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  touch-action: pan-y;
+  cursor: crosshair;
+  user-select: none;
+}
+.trends .trends-grid line {
+  stroke: #e2e7ec;
+  stroke-width: 1;
+}
+.trends .trends-grid text,
+.trends .trends-xlabel {
+  fill: var(--soft);
+  font: 400 11px/1 var(--ui);
+  font-variant-numeric: tabular-nums;
+}
+.trends .trends-gap-tick {
+  stroke: #9aa5b1;
+  stroke-width: 1.5;
+  stroke-dasharray: 2 2;
+}
+.trends .trends-line {
+  fill: none;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.trends .trends-dot {
+  stroke: #fff;
+  stroke-width: 1;
+}
+.trends .trends-cursor {
+  stroke: #64748b;
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  pointer-events: none;
+}
+.trends .trends-active-dot {
+  stroke-width: 2;
+  pointer-events: none;
+}
+.trends .trends-empty {
+  padding: 16px 14px;
+  border-radius: 6px;
+  background: #f6f8fa;
+  border: 1px dashed #cbd5e1;
+  font: 400 13.5px/1.45 var(--ui);
+  color: var(--soft);
+}
+.trends .trends-explain {
+  margin: 5px 0 0;
+  font: 400 12.5px/1.45 var(--ui);
+  color: var(--soft);
+}
+
+/* Data notes */
+.trends .trends-gap-key {
+  margin: 12px 0 0;
+  font: 400 12.5px/1.45 var(--ui);
+  color: var(--soft);
+}
+.trends .trends-notes {
+  margin: 10px 0 0;
+  padding: 10px 14px 10px 30px;
+  border-radius: 6px;
+  background: #f8f6f1;
+  font: 400 13px/1.45 var(--ui);
+  color: #38424d;
+}
+.trends .trends-notes li {
+  margin: 3px 0;
+}
+
+/* Accessible exact year table */
+.trends .trends-table-details {
+  margin-top: 14px;
+  border-top: 1px solid #e4e9ee;
+}
+.trends .trends-table-details summary {
+  width: fit-content;
+  padding: 10px 0;
+  font: 500 14.5px/1.4 var(--ui);
+  color: #0b4eae;
+}
+.trends .trends-table-wrap {
+  overflow: auto;
+  max-inline-size: 100%;
+  max-block-size: min(440px, 70vh);
+  margin-top: 4px;
+  border: 1px solid #d5dce3;
+  border-radius: 6px;
+  container-type: inline-size;
+}
+.trends .trends-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font: 400 13.5px/1.4 var(--ui);
+  font-variant-numeric: tabular-nums;
+}
+.trends .trends-table caption {
+  padding: 9px 12px;
+  text-align: left;
+  font: 400 12.5px/1.4 var(--ui);
+  color: var(--soft);
+  background: #f7f9fb;
+  border-bottom: 1px solid #d5dce3;
+}
+.trends .trends-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+}
+.trends .trends-table thead th {
+  padding: 8px 12px;
+  background: #edf2f6;
+  color: var(--navy);
+  font-weight: 600;
+  text-align: right;
+  white-space: nowrap;
+  border-bottom: 1px solid #cbd5e1;
+}
+.trends .trends-table thead th:first-child {
+  text-align: left;
+}
+.trends .trends-table tbody th,
+.trends .trends-table tbody td {
+  padding: 7px 12px;
+  border-bottom: 1px solid #e9edf1;
+  text-align: right;
+  white-space: nowrap;
+  background: #fff;
+}
+.trends .trends-table tbody th {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  text-align: left;
+  font-weight: 600;
+  color: var(--navy);
+}
+.trends .trends-table tbody tr:last-child th,
+.trends .trends-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.trends .trends-table tbody td.is-missing {
+  color: var(--soft);
+}
+.trends .trends-table tbody tr.is-active th,
+.trends .trends-table tbody tr.is-active td {
+  background: #eaf2fa;
+}
+
+/* Attribution footer */
+.trends .trends-sources {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid #e4e9ee;
+}
+.trends .trends-credit {
+  margin: 0;
+  font: 400 12.5px/1.45 var(--ui);
+  color: var(--soft);
+}
+.trends .trends-credit a,
+.trends .trends-source-links a {
+  color: #0b4eae;
+}
+.trends .trends-source-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  font: 400 12.5px/1.45 var(--ui);
+}
+.trends .trends-source-links li {
+  margin: 0;
+}
+
+@container (width < 520px) {
+  .trends .trends-table,
+  .trends .trends-table thead,
+  .trends .trends-table tbody,
+  .trends .trends-table tr,
+  .trends .trends-table th,
+  .trends .trends-table td {
+    display: block;
+  }
+  .trends .trends-table thead {
+    display: none;
+  }
+  .trends .trends-table tbody tr {
+    border-bottom: 1px solid #d5dce3;
+  }
+  .trends .trends-table tbody th {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+    background: #edf2f6;
+    text-align: left;
+    border-bottom: 1px solid #dce3ea;
+  }
+  .trends .trends-table tbody td {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    text-align: right;
+    border-bottom: 1px solid #eef2f5;
+  }
+  .trends .trends-table tbody td:nth-child(2)::before {
+    content: 'GDP, current US$';
+    color: var(--soft);
+    text-align: left;
+  }
+  .trends .trends-table tbody td:nth-child(3)::before {
+    content: 'Trade, % of GDP';
+    color: var(--soft);
+    text-align: left;
+  }
+  .trends .trends-table tbody td:nth-child(4)::before {
+    content: 'Population';
+    color: var(--soft);
+    text-align: left;
+  }
+}
+
+@media (max-width: 640px) {
+  .trends .trends-ranges button {
+    min-height: 40px;
+    padding: 0 11px;
+  }
+  .trends .trends-chart-head {
+    flex-direction: column;
+    gap: 2px;
+  }
+  .trends .trends-readout {
+    gap: 6px 14px;
+  }
+}

@@ -5,6 +5,8 @@ import '@fontsource-variable/noto-serif/wght-italic.css';
 import '@fontsource-variable/noto-sans';
 import '../styles.css';
 import './countries.css';
+import '../trends/trends.css';
+import { mountTrends } from '../trends/index.js';
 import { icons } from '../icons.js';
 import { html, raw } from '../lib/html.js';
 import { deepProfiles, pairFor, pairs } from './deep/index.js';
@@ -88,6 +90,7 @@ function draw({ keepPlace = false } = {}) {
       page.innerHTML = countryView(place, {
         profile: state.profiles?.[place.slug], failed: state.failed, deep: deepProfiles[place.slug], shared: pairFor(place.slug), directory,
       });
+      mountTrends(page, place);
     } else {
       page.innerHTML = html`
         <h1 tabindex="-1">Country Intelligence</h1>
