@@ -9,6 +9,8 @@ const WINDOW = 24 * 3600e3;
 const MIN_SHARED = 3;
 const MIN_DISTINCTIVE = 2;
 const MIN_OVERLAP = 0.55;
+const MIN_DISTINCTIVE_SAME_ES = 4;
+const MIN_OVERLAP_SAME_ES = 0.72;
 
 const TRACKING_PARAMS = new Set(['fbclid', 'gclid', 'mc_cid', 'mc_eid', 'ocid', 'ref', 'src', 'at_medium', 'at_campaign', 'at_bbc_team', 'ns_mchannel', 'ns_source', 'ns_campaign', 'ns_linkname', 'ns_fee']);
 
@@ -18,7 +20,8 @@ export function publisherOf(id, list = sources) {
   return entry?.publisher ?? entry?.id ?? id;
 }
 
-const sourceLanguage = (id) => sources.find((s) => s.id === id)?.language ?? 'en';
+const roleOf = (id, list = sources) => list.find((s) => s.id === id)?.role ?? (list === sources ? sourceRole(id) : null);
+const sourceLanguage = (id, list = sources) => list.find((s) => s.id === id)?.language ?? 'en';
 
 /** Canonical page address for duplicate detection, keeping non-tracking query parameters. */
 function canonicalLink(value) {
@@ -63,8 +66,8 @@ const tokens = (text, lang = 'en') => words(text).map((w) => token(w, lang));
 const IGNORED_EN = new Set(tokens(`a an the and or but nor of in on at to for from by with without into onto over under after before during as is are was were be been
   being it its this that these those he she they his her their we you your our who what when where why how which will would could can may might must should do does did
   has have had not no more most than then up down out off about against between amid near while if so`));
-const IGNORED_ES = new Set(tokens(`el la los las un una unos unas de del al y e o u ni en por para con sin sobre tras entre contra desde hasta ante bajo hacia que como cual
-  se su sus le les lo es son fue era ser estar esta este estos estas ese esa esos esas mas pero no si ya muy`, 'es'));
+const IGNORED_ES = new Set(tokens(`el la los las un una unos unas de del al y e o u ni en por para con sin sobre tras entre contra desde hasta ante bajo hacia que como cual quien quienes cuando donde porque
+  se su sus le les lo es son fue era ser estar esta este estos estas ese esa esos esas mas pero no si ya muy otra otras otro otros`, 'es'));
 
 // Common news words. They describe countless events, so sharing them says little.
 const COMMON_EN = new Set([...places.flatMap((p) => p.names.flatMap((n) => tokens(n, 'en'))), ...tokens(`un one two three four five six seven eight nine ten dozens hundreds thousands
@@ -76,13 +79,13 @@ const COMMON_EN = new Set([...places.flatMap((p) => p.names.flatMap((n) => token
   new year years day days week month hours time first last next latest top major world country state city north south east west northern southern eastern western central
   january february march april june july august september october november december monday tuesday wednesday thursday friday saturday sunday`)]);
 
-const COMMON_ES = new Set([...places.flatMap((p) => [...p.names, ...p.es].flatMap((n) => tokens(n, 'es'))), ...tokens(`onu uno dos tres cuatro cinco seis siete ocho nueve diez decenas cientos miles
+const COMMON_ES = new Set([...places.flatMap((p) => [...p.names, ...p.es].flatMap((n) => tokens(n, 'es'))), ...tokens(`onu ee uu eeuu uno dos tres cuatro cinco seis siete ocho nueve diez decenas cientos miles
   muerto muerta muertos muertas fallecidos fallecidas muere murio murieron muerte heridos heridas victimas personas hombre mujer ninos
-  guerra ataque ataques bombardeo bombardeos misil misiles dron drones bomba bombas ejercito tropas fuerzas conflicto tregua tiroteo choque
-  terremoto sismo inundacion inundaciones tormenta incendio incendios huracan protesta protestas manifestantes evacuar emergencia crisis amenaza amenazan
+  guerra ataque ataques ataco bombardeo bombardeos misil misiles dron drones bomba bombas ejercito militar tropas fuerzas conflicto tregua tiroteo choque operacion capacidad
+  terremoto sismo inundacion inundaciones tormenta incendio incendios huracan protesta protestas manifestantes evacuar emergencia crisis amenaza amenazan supuesta supuesto
   presidente primer ministro gobierno parlamento congreso tribunal eleccion elecciones voto votos lider lideres oficial oficiales policia reunion conversaciones acuerdo medidas seguridad habla reforma pensiones
-  dice dicen dijo afirma asegura niega advierte pide insta deja saldo reporte video vivo noticias ultima hora analisis nuevo nueva nuevos nuevas
-  ano anos dia dias semana mes horas tiempo primero ultimo proximo mundo pais estado ciudad norte sur este oeste centro costa`, 'es')]);
+  dice dicen dijo afirma asegura niega advierte pide insta deja saldo reporte video vivo noticias ultima hora analisis nuevo nueva nuevos nuevas expertos preguntas
+  ano anos dia dias semana mes horas tiempo primero ultimo proximo mundo pais estado ciudad isla norte sur este oeste centro costa`, 'es')]);
 
 const ignoredFor = (lang) => (lang === 'es' ? IGNORED_ES : IGNORED_EN);
 const commonFor = (lang) => (lang === 'es' ? COMMON_ES : COMMON_EN);
@@ -107,9 +110,9 @@ function namesIn(text, lang) {
 const normPlace = (name) => name.replace(/^United States$/, 'US');
 const placeList = (place) => (place?.name ? [normPlace(place.name), ...(place.also ?? []).map(normPlace)] : []);
 
-function describe(article) {
+function describe(article, feedSources = sources) {
   const cleanedTitle = cleanHeadline(article.title);
-  const declared = sourceLanguage(article.source);
+  const declared = sourceLanguage(article.source, feedSources);
   const lang = declared.startsWith('es') || isSpanish(`${cleanedTitle} ${article.summary ?? ''}`) ? 'es' : 'en';
   const ignored = ignoredFor(lang);
   const names = new Set([...namesIn(cleanedTitle, lang), ...namesIn(article.summary ?? '', lang)]);
@@ -131,8 +134,10 @@ function describe(article) {
 const samePlace = (a, b) => a === b || a.endsWith(`, ${b}`) || b.endsWith(`, ${a}`);
 const placesMatch = (a, b) => a.some((x) => b.some((y) => samePlace(x, y)));
 
-function sameEvent(a, b) {
+function sameEvent(a, b, feedSources = sources) {
   if (a.page && b.page && a.page === b.page && a.source === b.source) return true;
+  // Distinct notices from the same official institution must never collapse by template wording.
+  if (a.source === b.source && roleOf(a.source, feedSources)) return false;
   if (a.lang !== b.lang) return false;
   if (a.edition && b.edition && a.edition !== b.edition) return false;
   if (a.time === null || b.time === null || Math.abs(a.time - b.time) > WINDOW) return false;
@@ -143,19 +148,22 @@ function sameEvent(a, b) {
   const common = commonFor(a.lang);
   const shared = [...a.title].filter((t) => b.title.has(t));
   const anchored = placed || shared.some((t) => a.names.includes(t) || b.names.includes(t));
+  const samePublisherEs = a.lang === 'es' && publisherOf(a.source, feedSources) === publisherOf(b.source, feedSources);
+  const minDistinctive = samePublisherEs ? MIN_DISTINCTIVE_SAME_ES : MIN_DISTINCTIVE;
+  const minOverlap = samePublisherEs ? MIN_OVERLAP_SAME_ES : MIN_OVERLAP;
   return Boolean(anchored) && shared.length >= MIN_SHARED
-    && shared.filter((t) => !common.has(t)).length >= MIN_DISTINCTIVE
-    && shared.length / Math.min(a.title.size, b.title.size) >= MIN_OVERLAP;
+    && shared.filter((t) => !common.has(t)).length >= minDistinctive
+    && shared.length / Math.min(a.title.size, b.title.size) >= minOverlap;
 }
 
 /** Adds a `group` to each article. An article joins a group only if it matches every member. */
-export function groupCoverage(articles) {
+export function groupCoverage(articles, feedSources = sources) {
   const groups = [];
   const found = new Map();
   const oldestFirst = [...articles].sort((a, b) => (a.publishedAt ?? 0) - (b.publishedAt ?? 0));
   for (const article of oldestFirst) {
-    const about = describe(article);
-    let group = groups.find((g) => g.members.every((m) => sameEvent(m, about)));
+    const about = describe(article, feedSources);
+    let group = groups.find((g) => g.members.every((m) => sameEvent(m, about, feedSources)));
     if (!group) groups.push(group = { id: article.id, members: [] });
     group.members.push(about);
     found.set(article, group.id);

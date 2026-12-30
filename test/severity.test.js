@@ -140,3 +140,24 @@ test('aftermath of old cases, drills and simulations do not rate high', () => {
   assert.equal(level('Miles de personas huyen de los combates en Sudán'), 'medium');
   assert.equal(level('El ferry encalló sin muertos ni heridos'), 'low');
 });
+
+test('slogan idioms with die do not raise severity while real counts still rate high', () => {
+  for (const text of [
+    'Nigeria voting slogan ‘Rig and die’ sparks debate',
+    'Campaigners call the election a do or die moment',
+    'Lawmakers face a do-or-die vote on funding',
+    'Party rallies around never say die motto',
+  ]) {
+    assert.equal(level(text), 'low', text);
+  }
+  assert.equal(level('21 die in crowd crush at stadium'), 'high');
+  assert.equal(level('Organisers detained after 21 die at concert crush'), 'high');
+});
+
+test('two-item roundup summaries do not assign a later story death toll to the headline', () => {
+  const roundup = 'Trump plans to ban money transfers from the US to Somalia First, Somalia urges the US Trump administration to roll back plans to stop Somalis living in the United States from sending money back home to support their families. Then, the families of the victims of a stampede at the Yaoundé Military Stadium on December 26, which left at least 21 people dead…';
+  assert.equal(level(roundup), 'low');
+  assert.match(reasons(roundup), /roundup/i);
+  assert.doesNotMatch(reasons(roundup), /21/);
+  assert.equal(level('Stampede at stadium leaves at least 21 people dead'), 'high');
+});
