@@ -99,6 +99,18 @@ async function deletePush(base, token, { origin = ORIGIN, body, extraHeaders = {
   return fetch(`${base}/api/push`, { method: 'DELETE', headers, ...(body !== undefined && { body }) });
 }
 
+async function postPushTest(base, token, nonce, { origin = ORIGIN, extraHeaders = {}, body } = {}) {
+  const headers = { ...extraHeaders };
+  if (token !== null) headers.Authorization = `Bearer ${token}`;
+  if (origin !== null) headers.Origin = origin;
+  if (nonce !== null) headers['X-Meridian-Test'] = nonce;
+  return fetch(`${base}/api/push/test`, {
+    method: 'POST',
+    headers,
+    ...(body !== undefined && { body }),
+  });
+}
+
 test('disabled mode when keys are missing returns disabled status and refuses mutations', async (t) => {
   const dir = join(tempDir(t), 'missing-push');
   const push = createPush({ dir, service: fakeService() });
@@ -293,6 +305,152 @@ test('PUT validates all fields and enforces exact HTTPS push provider hosts and 
     assert.equal((await putPush(base, token, body)).status, 400, JSON.stringify(body));
   }
   assert.equal((await deletePush(base, token, { body: '{}' })).status, 400);
+});
+
+test('POST test alert targets only the requesting device with fixed payload and safe failures', async (t) => {
+  const dir = tempDir(t);
+  writeConfig(dir);
+  let clock = 1_700_000_000_000;
+  const calls = [];
+  const push = createPush({
+    dir,
+    service: fakeService(),
+    now: () => clock,
+    loadDelivery: readyDelivery,
+    sendNotification: async (subscription, payload, options) => {
+      calls.push({ subscription, payload: JSON.parse(payload), options });
+      return { statusCode: 201 };
+    },
+  });
+  const { base } = await startServer(t, push);
+  await new Promise(setImmediate);
+
+  const tokenA = makeToken();
+  const tokenB = makeToken();
+  assert.equal((await postPushTest(base, tokenA, 'a'.repeat(32))).status, 404);
+
+  assert.equal((await putPush(base, tokenA, sampleBody())).status, 204);
+  assert.equal((await putPush(base, tokenB, sampleBody({ subscription: { endpoint: MOZ, keys: makeKeys() } }))).status, 204);
+
+  const emptyToken = makeToken();
+  assert.equal((await putPush(base, emptyToken, sampleBody({
+    subscription: { endpoint: APPLE, keys: makeKeys() },
+    prefs: { countries: [], subjects: [], level: 'all', paused: false },
+  }))).status, 204);
+
+  assert.equal((await postPushTest(base, tokenA, null, { origin: null })).status, 403);
+  assert.equal((await postPushTest(base, null, 'a'.repeat(32))).status, 401);
+  for (const nonce of ['', 'A'.repeat(32), 'a'.repeat(31), 'a'.repeat(33), 'g'.repeat(32), 'a'.repeat(32) + '=']) {
+    assert.equal((await postPushTest(base, tokenA, nonce)).status, 400, nonce);
+  }
+  assert.equal((await postPushTest(base, tokenA, 'a'.repeat(32), { body: JSON.stringify({ target: 'other', text: 'secret' }) })).status, 400);
+
+  const nonce = 'b'.repeat(32);
+  const accepted = await postPushTest(base, tokenA, nonce);
+  assert.equal(accepted.status, 202);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].subscription.endpoint, FCM);
+  assert.deepEqual(calls[0].payload, {
+    kind: 'test',
+    title: 'Meridian test alert',
+    body: 'This is a test alert.',
+    tag: `meridian-test-${nonce}`,
+    url: '/?mode=live#/watchlist',
+  });
+  assert.equal(calls[0].options.TTL, 60);
+
+  const cooldown = await postPushTest(base, tokenA, 'c'.repeat(32));
+  assert.equal(cooldown.status, 429);
+  assert.equal(cooldown.headers.get('retry-after'), '60');
+  assert.equal((await postPushTest(base, tokenB, 'd'.repeat(32))).status, 202);
+  assert.equal((await deletePush(base, tokenB)).status, 204, 'DELETE is independent of test cooldown');
+  assert.equal((await postPushTest(base, emptyToken, 'f'.repeat(32))).status, 202, 'manual test allows empty watch rules');
+
+  clock += 60_000;
+  assert.equal((await postPushTest(base, tokenA, 'e'.repeat(32))).status, 202);
+});
+
+test('POST test alert blocks paused devices and maps provider and store failures safely', async (t) => {
+  const dir = tempDir(t);
+  writeConfig(dir);
+  let outcome = 'ok';
+  let clock = 1_700_000_000_000;
+  const push = createPush({
+    dir,
+    service: fakeService(),
+    now: () => clock,
+    loadDelivery: readyDelivery,
+    sendNotification: async () => {
+      if (outcome === 'gone') throw Object.assign(new Error('Gone'), { statusCode: 410 });
+      if (outcome === 'missing') throw Object.assign(new Error('Missing'), { statusCode: 404 });
+      if (outcome === 'unavailable') throw Object.assign(new Error('Unavailable'), { statusCode: 503 });
+      return { statusCode: 201 };
+    },
+  });
+  const { base } = await startServer(t, push);
+  await new Promise(setImmediate);
+
+  const token = makeToken();
+  const pausedBody = sampleBody({
+    subscription: { endpoint: MOZ, keys: makeKeys() },
+    prefs: { countries: [], subjects: [], level: 'all', paused: true },
+  });
+  assert.equal((await putPush(base, token, pausedBody)).status, 204);
+  assert.equal((await postPushTest(base, token, '1'.repeat(32))).status, 409);
+
+  const liveToken = makeToken();
+  assert.equal((await putPush(base, liveToken, sampleBody())).status, 204);
+
+  outcome = 'gone';
+  assert.equal((await postPushTest(base, liveToken, '2'.repeat(32))).status, 410);
+  assert.equal((await postPushTest(base, liveToken, '3'.repeat(32))).status, 404);
+  clock += 60_000;
+
+  outcome = 'missing';
+  assert.equal((await putPush(base, liveToken, sampleBody())).status, 204);
+  assert.equal((await postPushTest(base, liveToken, '4'.repeat(32))).status, 410);
+  clock += 60_000;
+
+  outcome = 'unavailable';
+  assert.equal((await putPush(base, liveToken, sampleBody())).status, 204);
+  assert.equal((await postPushTest(base, liveToken, '5'.repeat(32))).status, 503);
+  clock += 60_000;
+
+  outcome = 'ok';
+  assert.equal((await putPush(base, liveToken, sampleBody())).status, 204);
+  assert.equal((await postPushTest(base, liveToken, '6'.repeat(32))).status, 202);
+});
+
+test('POST test 410 does not remove a concurrently updated registration', async (t) => {
+  const dir = tempDir(t);
+  writeConfig(dir);
+  let base;
+  let raceBase;
+  let capturedStore;
+  const token = makeToken();
+  const push = createPush({
+    dir,
+    service: fakeService(),
+    loadDelivery: async () => ({
+      startDelivery(args) {
+        capturedStore = args.store;
+        return () => {};
+      },
+    }),
+    sendNotification: async () => {
+      await putPush(raceBase, token, sampleBody({ time: '11:00' }));
+      throw Object.assign(new Error('Gone'), { statusCode: 410 });
+    },
+  });
+  const server = await startServer(t, push);
+  base = server.base;
+  raceBase = server.base;
+  await new Promise(setImmediate);
+  assert.equal((await putPush(base, token, sampleBody())).status, 204);
+  assert.equal((await postPushTest(base, token, '7'.repeat(32))).status, 410);
+  const [row] = capturedStore.list();
+  assert.equal(row.revision, 2);
+  assert.equal(row.time, '11:00');
 });
 
 test('store hashes tokens, preserves state on identical PUT, resets createdAt/state and wakes on change, enforces CAS and isolation', async (t) => {

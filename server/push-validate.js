@@ -186,7 +186,7 @@ export function settingsKey(record) {
 /** Validates outbound notification payload `{ kind, title, body, tag, url }`. */
 export function validatePayload(payload) {
   if (!isPlainObject(payload) || !hasOnlyKeys(payload, PAYLOAD_KEYS)) return null;
-  if (payload.kind !== 'breaking' && payload.kind !== 'daily') return null;
+  if (payload.kind !== 'breaking' && payload.kind !== 'daily' && payload.kind !== 'test') return null;
   for (const field of ['title', 'body', 'tag', 'url']) {
     if (typeof payload[field] !== 'string') return null;
   }

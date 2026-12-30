@@ -33,6 +33,7 @@ export function createApp({ service, root, push = null }) {
       if (path === '/api/news/stream') return stream(request, response);
       if (path === '/api/news/status') return status(request, response);
       if (path === '/api/push' && push) return await push.handle(request, response);
+      if (path === '/api/push/test' && push) return await push.handleTest(request, response);
       const file = normalize(join(root, path === '/' ? 'index.html' : path));
       if (!file.startsWith(root + sep) || !(await stat(file)).isFile()) throw new Error('not found');
       response.writeHead(200, {

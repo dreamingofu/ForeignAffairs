@@ -246,7 +246,26 @@ function createStore(dir, { maxSubscriptions, now }) {
     open().prepare('DELETE FROM subscriptions WHERE id = ?').run(id);
   }
 
-  return { list, save, remove, upsert, deleteById, close };
+  function getById(id) {
+    if (closed || typeof id !== 'string') return null;
+    const row = open().prepare(
+      'SELECT subscription, prefs, breaking, daily, time, zone, created_at, revision, state FROM subscriptions WHERE id = ?',
+    ).get(id);
+    if (!row) return null;
+    return {
+      subscription: JSON.parse(row.subscription),
+      prefs: JSON.parse(row.prefs),
+      breaking: row.breaking === 1,
+      daily: row.daily === 1,
+      time: row.time,
+      zone: row.zone,
+      createdAt: row.created_at,
+      revision: row.revision,
+      state: row.state === null ? null : JSON.parse(row.state),
+    };
+  }
+
+  return { list, getById, save, remove, upsert, deleteById, close };
 }
 
 async function readBody(request, limitBytes) {
@@ -291,27 +310,102 @@ export function createPush({
     globalMax: rateLimit.deleteGlobalMax ?? rateLimit.globalMax ?? rateLimit.max * 4,
     windowMs: rateLimit.windowMs,
   }, now);
+  const testLimiter = createRateLimiter({
+    max: rateLimit.testMax ?? 1,
+    globalMax: rateLimit.testGlobalMax ?? rateLimit.testMax ?? 60,
+    windowMs: rateLimit.testWindowMs ?? 60_000,
+  }, now);
   let started = false;
   let stopped = false;
   let deliveryReady = false;
   let stopDelivery = null;
 
-  async function send(subscription, payload) {
+  async function send(subscription, payload, { ttl } = {}) {
     if (!config) throw Object.assign(new Error('Push is disabled'), { statusCode: 503 });
     const cleanSub = validateSubscription(subscription);
     if (!cleanSub) throw new Error('Invalid push subscription');
     const cleanPayload = validatePayload(payload);
     if (!cleanPayload) throw new Error('Invalid push payload');
-    const ttl = cleanPayload.kind === 'breaking' ? BREAKING_TTL_SECONDS : DAILY_TTL_SECONDS;
+    const resolvedTtl = ttl ?? (cleanPayload.kind === 'breaking' ? BREAKING_TTL_SECONDS : DAILY_TTL_SECONDS);
     return sendNotification(cleanSub, JSON.stringify(cleanPayload), {
       vapidDetails: {
         subject: config.origin,
         publicKey: config.publicKey,
         privateKey: config.privateKey,
       },
-      TTL: ttl,
+      TTL: resolvedTtl,
       timeout: SEND_TIMEOUT_MS,
     });
+  }
+
+  async function handleTest(request, response) {
+    if (request.method !== 'POST') {
+      return sendEmpty(response, 405, { Allow: 'POST' });
+    }
+    if (!config || !store || stopped || !deliveryReady) {
+      return sendJson(response, 503, { error: 'Push test unavailable' });
+    }
+    if (!isSameOrigin(request, config.origin)) {
+      return sendJson(response, 403, { error: 'Same-origin request required' });
+    }
+    const token = readBearerToken(request.headers.authorization);
+    if (!token) {
+      return sendJson(response, 401, { error: 'Valid bearer token required' }, { 'WWW-Authenticate': 'Bearer' });
+    }
+
+    const nonce = request.headers['x-meridian-test'];
+    if (typeof nonce !== 'string' || !/^[0-9a-f]{32}$/.test(nonce)) {
+      return sendJson(response, 400, { error: 'Invalid test nonce' });
+    }
+    const contentLength = Number(request.headers['content-length'] ?? 0);
+    if (contentLength > 0) {
+      request.resume();
+      return sendJson(response, 400, { error: 'Test request must not include a body' });
+    }
+    const { tooLarge, text } = await readBody(request, 1);
+    if (tooLarge || text.length > 0) {
+      return sendJson(response, 400, { error: 'Test request must not include a body' });
+    }
+
+    const id = hashToken(token);
+    let record;
+    try {
+      record = store.getById(id);
+    } catch {
+      return sendJson(response, 503, { error: 'Push test unavailable' });
+    }
+    if (!record) return sendJson(response, 404, { error: 'Push subscription not found' });
+    if (record.prefs.paused) return sendJson(response, 409, { error: 'Push test unavailable for current settings' });
+    if (!testLimiter.allow(id)) {
+      return sendJson(response, 429, { error: 'Too many test requests' }, { 'Retry-After': String(testLimiter.retryAfter) });
+    }
+
+    const payload = {
+      kind: 'test',
+      title: 'Meridian test alert',
+      body: 'This is a test alert.',
+      tag: `meridian-test-${nonce}`,
+      url: '/?mode=live#/watchlist',
+    };
+    try {
+      const result = await send(record.subscription, payload, { ttl: 60 });
+      const statusCode = result?.statusCode;
+      if (statusCode === 404 || statusCode === 410) {
+        try { store.remove(id, record.revision); } catch { /* CAS removal is best effort. */ }
+        return sendJson(response, 410, { error: 'Push subscription expired' });
+      }
+      if (statusCode !== undefined && (statusCode < 200 || statusCode >= 300)) {
+        return sendJson(response, 502, { error: 'Push provider unavailable' });
+      }
+      return sendEmpty(response, 202);
+    } catch (error) {
+      if (error?.statusCode === 404 || error?.statusCode === 410) {
+        try { store.remove(id, record.revision); } catch { /* CAS removal is best effort. */ }
+        return sendJson(response, 410, { error: 'Push subscription expired' });
+      }
+      if (error?.statusCode === 503) return sendJson(response, 503, { error: 'Push test unavailable' });
+      return sendJson(response, 502, { error: 'Push provider unavailable' });
+    }
   }
 
   async function handle(request, response) {
@@ -438,5 +532,5 @@ export function createPush({
     store?.close();
   }
 
-  return { handle, start, stop };
+  return { handle, handleTest, start, stop };
 }

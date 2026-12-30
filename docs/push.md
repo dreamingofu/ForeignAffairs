@@ -20,6 +20,11 @@ node scripts/enable-push.mjs /path/to/data/push https://meridian.example
 ## HTTP contract
 
 - `GET /api/push` returns `200` JSON `{ "enabled": boolean, "publicKey": string | null }` with `Cache-Control: no-store`. Only the base64url VAPID public key is exposed.
+- `POST /api/push/test` sends a one-click, generic test alert only to the current subscription for the authenticated local device:
+  - Requires the same origin and bearer token as `PUT`/`DELETE`, a bodyless request, and `X-Meridian-Test` containing exactly 32 lowercase hexadecimal characters.
+  - Returns `202` when accepted, `401`/`403` for authentication/origin failures, `404` for an unsubscribed device, `409` for paused settings, `410` for an expired provider subscription, `429` with `Retry-After` for cooldown, and `502`/`503` for unavailable provider or push state.
+  - A manual test is allowed even when the device has no watch rules. It sends only `{ "kind": "test", "title": "Meridian test alert", "body": "This is a test alert.", "tag": "meridian-test-<nonce>", "url": "/?mode=live#/watchlist" }` with a 60-second TTL; payload text, target, and provider details are never accepted from the request.
+  - Test sends have an independent per-token 1/minute limit and bounded global budget; DELETE retains its separate budget.
 - `PUT /api/push` and `DELETE /api/push` require:
   - Push enabled (otherwise `503`).
   - Strict same-origin `Origin` header matching the configured HTTPS origin (and no non-`same-origin` `Sec-Fetch-Site`), otherwise `403`.
@@ -45,7 +50,7 @@ node scripts/enable-push.mjs /path/to/data/push https://meridian.example
     - Wildcard hosts (such as dynamic WNS regional subdomains) are intentionally excluded to avoid SSRF.
   - Keys must be canonical unpadded base64url (`p256dh`: a real 65-byte uncompressed P-256 point starting with `0x04`, validated with `ECDH.convertKey`; `auth`: 16 bytes).
   - Upserts by SHA-256 hash of the bearer token (the raw token is never stored). New subscriptions are capped (default 100, returning `507`).
-  - Each `PUT` increments `revision`. On a new row or actual settings/subscription change, `createdAt` resets to the current epoch ms, opaque delivery `state` resets to `null`, and `stop.wake?.()` is invoked if provided by `./delivery.js`. On an identical upsert, `createdAt` and `state` are preserved.
+  - Each new row or actual settings/subscription change increments `revision`; an identical upsert preserves `revision`. On a new row or actual change, `createdAt` resets to the current epoch ms, opaque delivery `state` resets to `null`, and `stop.wake?.()` is invoked if provided by `./delivery.js`. On an identical upsert, `createdAt`, `state`, and `revision` are preserved.
   - Success returns `204`.
 - `DELETE /api/push` accepts no body (`400` if non-empty), removes only the row matching the hashed token, is idempotent, and returns `204`.
 
