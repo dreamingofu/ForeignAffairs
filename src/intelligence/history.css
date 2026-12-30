@@ -11,8 +11,36 @@
 .history-days a span { color: var(--soft); }
 .history-days a[aria-current] { border-color: var(--navy); background: var(--navy); color: #fff; }
 .history-days a[aria-current] span { color: #d6e8f7; }
+.history-subjects { align-items: start; }
+.history-subjects .history-side { padding-top: 8px; }
+.history-subjects ul { display: flex; flex-wrap: wrap; }
 .history-note { margin-top: 7px; color: var(--soft); font: 400 13px/1.45 var(--ui); }
 .history-note.is-changed { color: #8a4300; }
+
+/* One subject through all seven days, between the choices and the two editions. */
+.history-subject { margin-top: 14px; border-top: 3px double var(--navy); padding: 10px 0 4px; }
+.history-subject h2 { color: var(--navy); font: 700 25px/1.2 var(--display); letter-spacing: -0.012em; }
+.history-subject header p { max-width: 100ch; margin-top: 3px; color: var(--soft); font: 400 13.5px/1.45 var(--ui); }
+.subject-days, .subject-stories { margin: 0; padding: 0; list-style: none; }
+.subject-days { margin-top: 9px; }
+.subject-day { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 6px 28px; padding: 10px 0 12px; border-top: 1px solid var(--line); }
+.subject-date { color: var(--soft); font: 400 13.5px/1.45 var(--ui); font-variant-numeric: tabular-nums; }
+.subject-date h3 { color: var(--navy); font: 650 15px/1.35 var(--ui); }
+.subject-date strong { color: var(--ink); font-weight: 600; }
+.subject-day.is-unknown .subject-date strong { color: var(--soft); }
+.subject-date p + p { margin-top: 4px; }
+.subject-pair { display: inline-block; padding: 3px 0; color: #0b4eae; text-decoration-thickness: 1px; }
+.subject-pair[aria-current] { color: var(--navy); font-weight: 650; }
+.subject-gap { max-width: 78ch; color: var(--soft); font: 400 14px/1.45 var(--ui); }
+.subject-gap + .subject-stories { margin-top: 7px; }
+.subject-stories > li + li, .subject-more .subject-stories { margin-top: 10px; }
+.subject-stories h4 { color: var(--ink); font: 700 18px/1.25 var(--display); letter-spacing: -0.008em; text-wrap: pretty; overflow-wrap: anywhere; }
+.subject-stories h4 a { text-decoration: none; }
+.subject-stories h4 a:hover { text-decoration: underline; text-decoration-thickness: 2px; }
+.subject-stories .daily-sources { margin-top: 3px; }
+.subject-more { margin-top: 9px; }
+.subject-more > summary { width: fit-content; padding: 3px 0; color: #0b4eae; font: 600 13.5px/1.4 var(--ui); }
+.history-subject h2, .history-topics h2 { scroll-margin-top: 12px; }
 
 .history-editions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 14px; border-top: 3px double var(--navy); }
 .history-edition { min-width: 0; padding: 10px 28px 12px 0; }
@@ -40,6 +68,8 @@
 .history-topics .fine { max-width: 100ch; }
 .history-topics .fine + .fine { margin-top: 4px; }
 .history-topics tbody tr:first-child :is(th, td) { font-weight: 650; }
+.history-topics tbody a { color: #0b4eae; text-decoration-thickness: 1px; }
+.history-topics .is-chosen :is(th, td) { background: #eaf2fa; font-weight: 600; }
 
 @media (max-width: 1180px) {
   .history-days { grid-template-columns: 1fr; gap: 4px; }
@@ -47,6 +77,7 @@
 }
 @media (max-width: 860px) {
   .history-days ul { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
+  .subject-day { grid-template-columns: minmax(0, 1fr); }
   .history-editions { grid-template-columns: minmax(0, 1fr); }
   .history-edition, .history-edition + .history-edition { padding: 10px 0 14px; border-left: 0; }
   .history-edition + .history-edition { border-top: 3px double var(--navy); }

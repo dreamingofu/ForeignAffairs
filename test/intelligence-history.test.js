@@ -295,3 +295,89 @@ test('the result does not depend on the order of the input and leaves it unchang
   assert.deepEqual(buildHistory([...items].reverse(), options), buildHistory(items, options));
   assert.deepEqual(items, copy);
 });
+
+/* ---------- Subject timelines ---------- */
+
+const hole = (date) => (time) => time >= at(`${date}T00:00:00`) && time < at(`${date}T00:00:00`) + DAY;
+/** Sanctions on three dates, Talks on one, nothing kept from 26 December. */
+const subjectWeek = () => [...routine(hole('2026-12-26')),
+  article('2026-12-29T08:00:00', 'Airstrikes hit military depot in Yemen'),
+  article('2026-12-28T09:00:00', 'EU imposes new sanctions on Belarus'), article('2026-12-28T12:00:00', 'US imposes sanctions on Venezuela'),
+  article('2026-12-25T08:00:00', 'UK imposes new sanctions on Belarus', { source: 'fcdo' }),
+  article('2026-12-24T08:00:00', 'Kenya and Uganda hold border talks')];
+const counted = ({ timeline }) => timeline.days.map((d) => [d.date.slice(8), d.total, d.partial]);
+
+test('every subject of the seven dates can be chosen, even when neither chosen date has it', () => {
+  const history = build(subjectWeek(), { day: '2026-12-29', compare: '2026-12-27' });
+  assert.deepEqual(history.topics.map((t) => t.name), ['Strikes']);
+  assert.deepEqual(history.subjects, [
+    { id: 'sanctions', name: 'Sanctions', total: 3 }, { id: 'strikes', name: 'Strikes', total: 1 }, { id: 'talks', name: 'Talks', total: 1 },
+  ]);
+  assert.equal(history.timeline, null, 'the plain archive has no timeline');
+  assert.deepEqual([buildHistory().subjects, buildHistory().timeline], [[], null]);
+});
+
+test('a timeline covers all seven dates and keeps unavailable, partial and zero apart', () => {
+  const history = build(subjectWeek(), { day: '2026-12-29', compare: '2026-12-27', subject: 'sanctions' });
+  assert.deepEqual([history.timeline.id, history.timeline.name], ['sanctions', 'Sanctions']);
+  assert.deepEqual(counted(history), [
+    ['29', 0, false], ['28', 2, false], ['27', 0, false], ['26', null, true], ['25', 1, false], ['24', 0, false], ['23', 0, true],
+  ]);
+  const oldest = history.timeline.days.at(-1);
+  assert.match(oldest.gap, /does not reach back/);
+  assert.equal(history.timeline.days[1].gap, null);
+  assert.deepEqual(history.days.map((d) => d.partial), history.timeline.days.map((d) => d.partial), 'every date is checked, not only the pair');
+  assert.deepEqual(chosen(history), ['2026-12-29', '2026-12-27'], 'the subject does not change the dates');
+});
+
+test('a timeline date holds its stories, newest first, with evidence and original links', () => {
+  const day = build(subjectWeek(), { subject: 'sanctions' }).timeline.days[1];
+  assert.deepEqual(day.rows.map((r) => r.story.title), ['US imposes sanctions on Venezuela', 'EU imposes new sanctions on Belarus']);
+  for (const row of day.rows) {
+    assert.deepEqual(Object.keys(row).sort(), ['at', 'evidence', 'lane', 'place', 'reason', 'story']);
+    assert.equal(row.evidence.publishers, 1);
+    assert.match(row.story.link, /^https:\/\/www\.bbc\.co\.uk\//);
+  }
+});
+
+test('a timeline splits at midnight UTC, leaves today out and counts a repeated page once', () => {
+  const first = article('2026-12-28T00:00:00.000', 'EU imposes new sanctions on Belarus');
+  const history = build([...routine(), first, { ...first },
+    article('2026-12-28T10:00:00', 'Belarus hit by new EU sanctions', { link: `${first.link}?utm_source=rss` }),
+    article('2026-12-28T23:59:59.999', 'US imposes sanctions on Venezuela'),
+    article('2026-12-29T00:00:00.000', 'Canada imposes sanctions on Iran'),
+    article('2026-12-30T00:00:00.000', 'Japan imposes sanctions on Russia'),
+  ], { subject: 'sanctions' });
+  assert.deepEqual(counted(history).slice(0, 3), [['29', 1, false], ['28', 2, false], ['27', 0, false]]);
+  assert.equal(history.subjects[0].total, 3);
+});
+
+test('two publishers of one story make one story in the timeline', () => {
+  const day = build([...routine(),
+    article('2026-12-28T08:00:00', 'Israeli airstrikes flatten Beirut suburb of Dahiyeh'),
+    article('2026-12-28T09:00:00', 'Israeli airstrikes flatten Dahiyeh suburb in Beirut', { source: 'dw' }),
+  ], { subject: 'strikes' }).timeline.days[1];
+  assert.deepEqual([day.total, day.rows[0].evidence.publishers, day.rows[0].story.coverage.length], [1, 2, 2]);
+});
+
+test('a source that stopped on one date makes that date and every later one partial, not zero', () => {
+  const sources = [...SOURCES.slice(1), { ...SOURCES[0], stale: true, error: 'offline', fetchedAt: at('2026-12-27T12:00:00') }];
+  const history = build(subjectWeek(), { sources, subject: 'sanctions' });
+  assert.deepEqual(counted(history), [
+    ['29', 0, true], ['28', 2, true], ['27', 0, true], ['26', null, true], ['25', 1, false], ['24', 0, false], ['23', 0, true],
+  ]);
+  assert.match(history.timeline.days[0].gap, /1 source has not been read/);
+});
+
+test('a known subject without stories still has a timeline, and an unknown one has none', () => {
+  const expired = build(subjectWeek(), { subject: 'military-activity' });
+  assert.deepEqual([expired.timeline.name, expired.timeline.days.map((d) => d.total)], ['Military activity', [0, 0, 0, null, 0, 0, 0]]);
+  assert.deepEqual(expired.subjects.at(-1), { id: 'military-activity', name: 'Military activity', total: 0 }, 'it stays among the choices');
+  for (const subject of ['weather', 'Sanctions', '', null, 7, '__proto__', '<b>']) assert.equal(build(subjectWeek(), { subject }).timeline, null, String(subject));
+});
+
+test('the chosen subject always has a row in the comparison, also when neither date has it', () => {
+  const options = { day: '2026-12-29', compare: '2026-12-27', subject: 'talks' };
+  assert.deepEqual(build(subjectWeek(), options).topics, [{ name: 'Strikes', primary: 1, secondary: 0 }, { name: 'Talks', primary: 0, secondary: 0 }]);
+  assert.deepEqual(build(subjectWeek(), { ...options, compare: '2026-12-26' }).topics.at(-1), { name: 'Talks', primary: 0, secondary: null });
+});

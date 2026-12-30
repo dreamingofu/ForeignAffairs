@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { briefingTabs } from '../src/intelligence/daily-view.js';
-import { archivePath, editionNames, historyParts, readDates } from '../src/intelligence/history-view.js';
+import { combine, takeArchive } from '../src/context/archive.js';
+import { buildHistory } from '../src/intelligence/history.js';
+import { archivePath, editionNames, historyParts, nextFocus, readDates } from '../src/intelligence/history-view.js';
 import { html } from '../src/lib/html.js';
 import { sameMarkup } from '../src/lib/redraw.js';
 
@@ -64,7 +66,7 @@ test('each edition has a row of seven days, whose links keep the other edition a
   assert.match(words(picker), /Tue 29 Dec/);
   assert.match(words(picker), /Wed 23 Dec – Not available/);
   assert.match(words(picker), /Thu 24 Dec 0/);
-  assert.match(words(picker), /Any day can be incomplete, and only the two chosen days are checked/);
+  assert.match(words(picker), /A plus sign marks a partial record/);
 });
 
 test('an address that cannot be shown as asked says so without repeating it', () => {
@@ -138,7 +140,7 @@ test('without a safe comparison there is no difference, and unknown is not zero'
   const unsafe = page({ data: { ...data, comparable: false, note: 'The archive starts on 28 December.', secondary: { ...secondary, partial: true }, topics: [{ name: 'Strikes', primary: 5, secondary: null }, { name: 'Talks', primary: 0, secondary: 2 }] } });
   assert.doesNotMatch(words(unsafe.topics), /more|fewer|no change|against|[+↑↓▲▼]/);
   assert.match(words(unsafe.topics), /Strikes 5 – Not available/);
-  assert.match(words(unsafe.topics), /Talks 0 2/);
+  assert.match(words(unsafe.topics), /Talks 0 At least 2/, 'a count from a partial day is a minimum');
   assert.match(words(unsafe.topics), /cannot be compared safely/);
   assert.match(words(unsafe.topics), /The archive starts on 28 December\./);
   assert.doesNotMatch(words(unsafe.picker), /The archive starts/, 'the long note stays below the developments');
@@ -161,6 +163,157 @@ test('partial, unavailable and truly empty days each read differently', () => {
   assert.doesNotMatch(zero, /Partial|incomplete|Not available/);
   const some = words(page({ data: { ...data, primary: { ...primary, partial: true } } }).editions);
   assert.match(some, /Partial record.*at least 12 matching stories.*may be missing/i);
+});
+
+test('a partial day without a match is not a zero, in the day row and in every row of the table', () => {
+  const partial = { ...data, comparable: false, days: data.days.map((d, i) => ({ ...d, partial: i === 5 || i === 6 || i === 1 })), secondary: { ...secondary, total: 0, partial: true, rows: [] },
+    topics: [{ name: 'Strikes', primary: 5, secondary: 0 }, { name: 'Talks', primary: 0, secondary: 0 }] };
+  const { topics, picker } = page({ data: partial });
+  assert.match(words(topics), /All matching stories 12 None kept, partial record/);
+  assert.match(words(topics), /Strikes 5 None kept, partial record/);
+  assert.match(words(topics), /Talks 0 None kept, partial record/);
+  const chips = words(String(picker).split('Compare with')[0]);
+  assert.match(chips, /Tue 29 Dec 12 Mon 28 Dec 11\+ At least 11, partial record/);
+  assert.match(chips, /Thu 24 Dec 0\+ None kept, partial record Wed 23 Dec – Not available/);
+});
+
+/* ---------- Subject timeline ---------- */
+
+const quiet = { rows: [], partial: false, gap: null };
+const subjectDays = [
+  { date: DAYS[0], total: 0, ...quiet },
+  { date: DAYS[1], total: 5, partial: false, gap: null, rows: ['p', 'q', 'r', 's', 't'].map((id) => row(id, DAYS[1])) },
+  { date: DAYS[2], total: 1, partial: true, gap: 'the archive could not be read fully', rows: [row('u', DAYS[2])] },
+  { date: DAYS[3], total: 0, ...quiet, partial: true, gap: 'no report was first seen for more than six hours' },
+  { date: DAYS[4], total: null, ...quiet, partial: true },
+  { date: DAYS[5], total: 0, ...quiet }, { date: DAYS[6], total: 0, ...quiet },
+];
+const subjects = [{ id: 'sanctions', name: 'Sanctions', total: 6 }, { id: 'military-activity', name: 'Military activity', total: 2 }];
+const chosenSubject = { ...data, subjects, timeline: { id: 'sanctions', name: 'Sanctions', days: subjectDays } };
+const subjectPage = (overrides) => page({ data: chosenSubject, requested: [DAYS[0], DAYS[1], 'sanctions'], ...overrides });
+const dayParts = (part) => String(part).split('<li class="subject-day').slice(1);
+
+test('the archive offers every subject as a link that keeps both dates', () => {
+  assert.equal(archivePath(DAYS[0], DAYS[1], 'sanctions'), `#/briefings/archive/${DAYS[0]}/${DAYS[1]}/sanctions`);
+  const plain = page({ data: { ...data, subjects, timeline: null } });
+  assert.match(String(plain.picker), new RegExp(`href="#/briefings/archive/${DAYS[0]}/${DAYS[1]}/military-activity" data-id="subject-military-activity"`));
+  assert.match(String(plain.picker), /data-id="subject-all" aria-current="true"/);
+  assert.equal(words(plain.subject), '', 'the plain archive shows no timeline');
+  const picker = String(subjectPage().picker);
+  assert.match(picker, /data-id="subject-sanctions" aria-current="true"/);
+  assert.match(picker, new RegExp(`href="#/briefings/archive/${DAYS[0]}/${DAYS[1]}" data-id="subject-all"`));
+  const dates = [...picker.matchAll(/href="([^"]+)" data-id="(?:primary|secondary)-/g)].map(([, href]) => href);
+  assert.equal(dates.length, 14);
+  for (const href of dates) assert.match(href, /\/sanctions$/, 'other dates keep the subject');
+});
+
+test('each of the seven days reads as counted, partial, zero or unavailable', () => {
+  const { subject } = subjectPage();
+  const days = dayParts(subject).map(words);
+  assert.equal(days.length, 7);
+  assert.match(days[0], /Tue 29 Dec 0 stories.*None of the retained reports from this day matched/);
+  assert.doesNotMatch(days[0], /Partial|Not available/);
+  assert.match(days[1], /Mon 28 Dec 5 stories/);
+  assert.match(days[2], /At least 1 story Partial record.*may be missing, because the archive could not be read fully/);
+  assert.match(days[3], /None kept Partial record.*because no report was first seen for more than six hours, so there may have been some/);
+  assert.doesNotMatch(days[3], /\b0\b/);
+  assert.match(days[4], /Not available.*does not mean that nothing was reported/);
+  assert.doesNotMatch(days[4], /\b0\b|Partial record/);
+  assert.match(words(subject), /6 matching stories are still held.*2 days have a partial record.*1 day is not available/);
+});
+
+test('a timeline gives no change, trend or rise', () => {
+  const text = words(subjectPage().subject);
+  assert.match(text, /not events/);
+  assert.match(text, /does not show that a situation grew or eased/);
+  assert.doesNotMatch(text, /\d+ (?:more|fewer)(?! stor)|no change|escalat|trend|[↑↓▲▼%]/i);
+});
+
+test('timeline stories link to the guide, the original and their evidence, and long days open further', () => {
+  const [, busy] = dayParts(subjectPage().subject);
+  assert.match(busy, /<h4><a href="#\/story\/live-p" data-id="subject-story-2026-12-28-live-p">Headline p<\/a><\/h4>/);
+  assert.match(busy, /href="https:\/\/www\.bbc\.co\.uk\/news\/p" target="_blank" rel="noopener noreferrer"/);
+  assert.match(busy, /data-disclosure="evidence-subject-2026-12-28-live-p"/);
+  assert.match(busy, /23:40 UTC/);
+  assert.equal(busy.split('<details class="subject-more"')[0].match(/<h4>/g).length, 3);
+  assert.match(busy, /<details class="subject-more" data-disclosure="subject-more-sanctions-2026-12-28">\s*<summary data-id="subject-more-sanctions-2026-12-28">2 more stories/);
+  const open = subjectPage({ disclosed: new Set(['subject-more-sanctions-2026-12-28']) });
+  assert.match(String(open.subject), /data-disclosure="subject-more-sanctions-2026-12-28" open>/);
+  // Editions own the h2 and h3 story links, by which redraw.js finds the reader's place.
+  assert.doesNotMatch(String(subjectPage().subject), /<h[23][^>]*>\s*<a/);
+});
+
+test('each day leads to a comparison with its neighbour and keeps the subject', () => {
+  const { subject } = subjectPage();
+  const pairs = [...String(subject).matchAll(/<a class="subject-pair" href="([^"]+)" data-id="([^"]+)" data-target="history-topics"([^>]*)>/g)];
+  assert.deepEqual(pairs.map(([, href]) => href), DAYS.map((d, i) => archivePath(d, DAYS[i + 1] ?? DAYS[5], 'sanctions')));
+  assert.deepEqual(pairs.map(([, , , rest]) => rest.includes('aria-current')), [true, false, false, false, false, false, false]);
+  assert.match(words(subject), /Compare 28 Dec with 27 Dec/);
+  assert.match(String(subjectPage().topics), /<h2 id="history-topics" tabindex="-1">/);
+  assert.match(String(subject), /<h2 id="history-subject" tabindex="-1">/);
+});
+
+test('subjects in the comparison lead to their timeline, and the chosen one is marked', () => {
+  const { topics } = subjectPage();
+  assert.match(String(topics), new RegExp(`<a href="#/briefings/archive/${DAYS[0]}/${DAYS[1]}/sanctions" data-id="topic-sanctions" data-target="history-subject"[^>]*aria-current="true"[^>]*>Sanctions</a>`));
+  assert.match(String(topics), /<th scope="row">Talks<\/th>/, 'without a timeline there is no link');
+});
+
+test('an unknown subject and expired dates are explained without repeating the address', () => {
+  const unknown = page({ data: { ...data, subjects, timeline: null }, requested: [DAYS[0], DAYS[1], '<b>x'] });
+  assert.match(words(unknown.picker), /subject in the address is not known/);
+  assert.doesNotMatch(unknown.all, /<b>x|&lt;b/);
+  const expired = subjectPage({ requested: ['2020-01-01', '2020-01-02', 'sanctions'] });
+  assert.match(words(expired.picker), /dates in the address.*29 Dec and 28 Dec/);
+  assert.doesNotMatch(words(expired.picker), /subject in the address/);
+  assert.match(words(expired.subject), /Sanctions/);
+  assert.doesNotMatch(words(subjectPage().picker), /in the address/);
+});
+
+test('an unchanged refresh leaves the timeline alone, and Demo and loading show none', () => {
+  assert.ok(sameMarkup(String(subjectPage().subject), String(subjectPage({ now: NOW + 60e3, message: 'Updated 14:06.' }).subject)));
+  assert.equal(words(subjectPage({ mode: 'demo' }).subject), '');
+  assert.equal(words(subjectPage({ loading: true }).subject), '');
+});
+
+test('hostile subject text is escaped', () => {
+  const bad = row('x', DAYS[0], { place: '"><i>', story: { title: '<img src=x>', link: 'javascript:alert(1)', coverage: undefined } });
+  const timeline = { id: '"><u>', name: '<u>t</u>', days: subjectDays.map((d) => ({ ...d, total: 1, rows: [bad], gap: '<s>' })) };
+  assert.doesNotMatch(page({ data: { ...chosenSubject, subjects: [{ id: '"><u>', name: '<u>', total: 1 }], timeline } }).all, /<img|javascript:|"><i>|<u>|<s>/);
+});
+
+/* ---------- Routing ---------- */
+
+test('every link of a real archive page opens the dates and subject that it names', () => {
+  const HOUR = 3600e3;
+  const today = Date.UTC(2026, 11, 30);
+  const item = (time, i, title) => ({ id: `live-${i}`, source: 'bbc', title, summary: '', link: `https://www.bbc.co.uk/news/${i}`, publishedAt: time, archivedAt: time, place: null, severity: 'low' });
+  const items = Array.from({ length: 96 }, (_, i) => item(today - 191 * HOUR + i * 2 * HOUR, i, i % 24 === 5 ? 'EU imposes new sanctions on Belarus' : `Village choir number ${i} wins a prize`));
+  const archive = takeArchive(undefined, { archiveItems: items, archiveSince: today - 191 * HOUR });
+  const open = (address) => {
+    const requested = address.replace(/^#\/briefings\/archive\/?/, '').split('/');
+    const built = buildHistory(combine([], archive), { now: NOW, sources: live.sources, archive, ...readDates(requested), subject: requested[2] });
+    return { built, parts: page({ data: built, requested }) };
+  };
+  const start = open(`#/briefings/archive/${DAYS[1]}/${DAYS[4]}/sanctions`);
+  const links = [...new Set([...start.parts.all.matchAll(/href="(#\/briefings\/archive\/[^"]+)"/g)].map(([, href]) => href))];
+  assert.ok(links.length > 14);
+  for (const href of links) {
+    const { built, parts } = open(href);
+    assert.equal(archivePath(built.primary.date, built.secondary.date, built.timeline?.id), href);
+    assert.doesNotMatch(words(parts.picker), /in the address/, href);
+  }
+});
+
+test('focus stays on the used link, follows it to another part of the page and returns with Back', () => {
+  const [a, b] = [archivePath(DAYS[0], DAYS[1], 'talks'), archivePath(DAYS[2], DAYS[3], 'talks')];
+  assert.deepEqual(nextFocus({ address: b, pressed: { to: b, id: 'primary-x' } }), { id: 'primary-x' });
+  assert.deepEqual(nextFocus({ address: b, pressed: { to: b, id: 'pair-x', target: 'history-topics' } }), { target: 'history-topics' });
+  const origin = { from: a, id: 'pair-x', top: 420 };
+  assert.deepEqual(nextFocus({ address: a, pressed: null, origin }), { id: 'pair-x', top: 420 });
+  assert.deepEqual(nextFocus({ address: a, pressed: { to: b, id: 'primary-x' }, origin, active: 'secondary-y' }), { id: 'pair-x', top: 420 }, 'a link opened elsewhere does not count');
+  assert.deepEqual(nextFocus({ address: b, pressed: null, origin, active: 'secondary-y' }), { id: 'secondary-y' });
+  assert.deepEqual(nextFocus({ address: b }), {});
 });
 
 /* ---------- States ---------- */
@@ -204,8 +357,15 @@ test('the page script routes to the archive, asks the network for nothing and ma
   assert.match(main, /import \{ buildHistory \} from '\.\/intelligence\/history\.js'/);
   assert.match(main, /import '\.\/intelligence\/history\.css'/);
   const body = main.slice(main.indexOf('function renderHistory()'), main.indexOf('const renderBriefingsPage'));
-  assert.match(body, /buildHistory\(live\.all, \{ now, sources: live\.sources, archive: live\.archive, error: live\.error, day, compare \}\)/);
+  assert.match(body, /buildHistory\(live\.all, \{ now, sources: live\.sources, archive: live\.archive, error: live\.error, day, compare, subject: route\(\)\.rest\[2\] \}\)/);
   assert.match(main, /else if \(isArchive\(\)\) \{ keepPlace\(\$\('#page'\), renderHistory\); return; \}/, 'saving updates every edition that holds the story');
   assert.doesNotMatch(body, /visits|fetch\(|store\./);
   assert.doesNotMatch(read('src/intelligence/history-view.js'), /from '\.\/history\.js'/);
+});
+
+test('the page script moves focus by the used link and finds timeline stories again', () => {
+  const main = read('src/main.js');
+  assert.match(main, /nextFocus\(\{ address: location\.hash, pressed: link, origin/);
+  assert.match(main, /event\.metaKey \|\| event\.ctrlKey \|\| event\.shiftKey/, 'a link opened in a new tab does not move focus here');
+  assert.match(read('src/lib/redraw.js'), /\.subject-day h4 a/, 'a refresh keeps the place in a timeline');
 });

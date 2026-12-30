@@ -2,8 +2,9 @@
 // A date runs from midnight to midnight UTC, by publication time. Counts describe retained reports, not events.
 import { groupCoverage } from '../lib/coverage.js';
 import { buildIntelligence } from './analysis.js';
-import { topicName } from './changes.js';
+import { topicName, topicNames } from './changes.js';
 import { buildDaily } from './daily.js';
+import { assessEvidence } from './evidence.js';
 
 const HOUR = 3600e3;
 const DAY = 24 * HOUR;
@@ -12,6 +13,9 @@ const MAX_TOPICS = 8;
 const QUIET = 6 * HOUR; // The feeds together usually bring new reports far more often, so a longer silence suggests a stop.
 const isTime = (value) => typeof value === 'number' && Number.isFinite(value);
 const list = (value) => (Array.isArray(value) ? value : []);
+
+/** Every subject by the name it has in an address, such as "military-activity". */
+const SUBJECTS = new Map(topicNames.map((name) => [name.toLowerCase().replaceAll(' ', '-'), name]));
 
 const dateOf = (start) => new Date(start).toISOString().slice(0, 10);
 const inWords = (day) => new Date(day.start).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
@@ -47,7 +51,15 @@ function splitDays(items, now) {
 function readDay(day) {
   const stories = groupCoverage(day.items.map(({ stale, ...item }) => item));
   const options = { now: day.end - 1, hours: 24 }; // That window excludes its first millisecond, so it is exactly this date.
-  return { ...day, stories, options, screened: day.items.length ? buildIntelligence(stories, options) : null };
+  const screened = day.items.length ? buildIntelligence(stories, options) : null;
+  const subjects = new Map(); // The matching stories of each subject.
+  for (const [lane, rows] of Object.entries(screened?.lanes ?? {})) {
+    for (const row of rows) {
+      const name = topicName(row.reason);
+      subjects.set(name, [...(subjects.get(name) ?? []), { ...row, lane }]);
+    }
+  }
+  return { ...day, stories, options, screened, subjects };
 }
 
 /* ---------- Gaps ---------- */
@@ -93,22 +105,46 @@ function choose(days, day, compare) {
 
 /* ---------- Result ---------- */
 
+const isPartial = ({ screened, gap }) => !screened || gap !== null;
+
 function edition({ date, stories, options, screened, gap }) {
   if (!screened) return { date, total: null, publishers: null, official: null, rows: [], partial: true };
   return { date, ...buildDaily(stories, { ...options, current: screened }), partial: gap !== null };
 }
 
-/** Matching stories per subject. A date without retained reports has null, which is not zero. */
-function topicsOf(primary, secondary) {
-  const [here, there] = [primary, secondary].map(({ screened }) => {
-    const counts = new Map();
-    for (const row of screened ? Object.values(screened.lanes).flat() : []) counts.set(topicName(row.reason), (counts.get(topicName(row.reason)) ?? 0) + 1);
-    return { counts, of: (name) => (screened ? counts.get(name) ?? 0 : null) };
-  });
-  return [...new Set([...here.counts.keys(), ...there.counts.keys()])]
-    .map((name) => ({ name, primary: here.of(name), secondary: there.of(name) }))
+/** Matching stories of a subject on one date. Without retained reports it is null, which is not zero. */
+const countOf = ({ screened, subjects }, name) => (screened ? subjects.get(name)?.length ?? 0 : null);
+
+/** The subjects of the two chosen dates, and the chosen subject even if neither has it. */
+function topicsOf(primary, secondary, chosen) {
+  const names = new Set([...primary.subjects.keys(), ...secondary.subjects.keys()]);
+  if (chosen) names.add(chosen);
+  return [...names].map((name) => ({ name, primary: countOf(primary, name), secondary: countOf(secondary, name) }))
     .sort((a, b) => (b.primary + b.secondary) - (a.primary + a.secondary) || a.name.localeCompare(b.name))
-    .slice(0, MAX_TOPICS);
+    .filter(({ name }, i) => i < MAX_TOPICS || name === chosen);
+}
+
+/** The subjects with a retained story on any of the dates, and the chosen one. A story that runs past midnight counts on both dates. */
+function subjectsOf(days, chosen) {
+  return [...SUBJECTS].map(([id, name]) => ({ id, name, total: days.reduce((sum, day) => sum + (countOf(day, name) ?? 0), 0) }))
+    .filter(({ name, total }) => total > 0 || name === chosen)
+    .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
+}
+
+/** One subject on every date, each with its count, its state and its stories, newest first. It gives no differences. */
+function timelineOf(days, id, name) {
+  return {
+    id,
+    name,
+    days: days.map((day) => ({
+      date: day.date,
+      total: countOf(day, name),
+      partial: isPartial(day),
+      gap: day.gap,
+      rows: [...(day.subjects.get(name) ?? [])].sort((a, b) => b.at - a.at || a.story.id.localeCompare(b.story.id))
+        .map(({ story, at, lane, place, reason }) => ({ story, at, lane, place, reason, evidence: assessEvidence(story) })),
+    })),
+  };
 }
 
 function noteFor(pair, { error, comparable, outside }) {
@@ -124,27 +160,31 @@ function noteFor(pair, { error, comparable, outside }) {
 }
 
 /**
- * Rebuilds the briefings of two completed UTC dates and counts the matching stories of the last seven.
+ * Rebuilds the briefings of two completed UTC dates, counts the matching stories of the last seven and follows one subject through them.
  * `items` are the grouped live and archive reports, `archive` is the result of `takeArchive` and `error` is the load error.
  * `day` and `compare` choose the dates as YYYY-MM-DD. Without a usable choice, `primary` is the newest date with matching
  * stories and `secondary` is the nearest older date with reports. Totals are null where no report is kept.
+ * `subject` is the id of an entry in `subjects`. The `timeline` is null without a known one.
  */
-export function buildHistory(items, { now = Date.now(), sources = [], archive = null, error = null, day, compare } = {}) {
+export function buildHistory(items, { now = Date.now(), sources = [], archive = null, error = null, day, compare, subject } = {}) {
   const held = list(items);
   const days = splitDays(held, isTime(now) ? now : Date.now()).map(readDay);
   const pair = choose(days, day, compare).map((i) => days[i]);
   const marks = held.map((item) => item?.archivedAt ?? item?.publishedAt).filter(isTime).sort((a, b) => a - b);
-  for (const chosen of pair) chosen.gap = gapOf(chosen, { sources: list(sources), archive, marks });
+  for (const one of days) one.gap = gapOf(one, { sources: list(sources), archive, marks });
 
   const comparable = !error && pair.every((d) => d.screened && d.gap === null);
   const outside = [day, compare].some((date) => date !== undefined && date !== null && date !== '' && !days.some((d) => d.date === date));
   const [primary, secondary] = pair;
+  const chosen = SUBJECTS.get(subject);
   return {
-    days: days.map(({ date, screened }) => ({ date, total: screened ? screened.total : null })),
+    days: days.map((d) => ({ date: d.date, total: d.screened ? d.screened.total : null, partial: isPartial(d) })),
     primary: edition(primary),
     secondary: edition(secondary),
     comparable,
     note: noteFor(pair, { error, comparable, outside }),
-    topics: topicsOf(primary, secondary),
+    topics: topicsOf(primary, secondary, chosen),
+    subjects: subjectsOf(days, chosen),
+    timeline: chosen ? timelineOf(days, subject, chosen) : null,
   };
 }

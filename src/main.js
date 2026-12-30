@@ -36,7 +36,7 @@ import { buildChanges } from './intelligence/changes.js';
 import { buildDaily } from './intelligence/daily.js';
 import { briefingTabs, dailyParts } from './intelligence/daily-view.js';
 import { buildHistory } from './intelligence/history.js';
-import { editionNames, historyParts, readDates } from './intelligence/history-view.js';
+import { editionNames, historyParts, nextFocus, readDates } from './intelligence/history-view.js';
 import { assessEvidence } from './intelligence/evidence.js';
 import { tiesLink } from './intelligence/ties.js';
 import { isCurrent, lastSuccessfulCheck, renderIntelligenceDashboard } from './intelligence/view.js';
@@ -542,7 +542,7 @@ function renderDaily() {
   }));
 }
 
-/** Two completed days, rebuilt from the headlines that are already here. The address holds their dates. */
+/** Two completed days and one subject, rebuilt from the headlines that are already here. The address holds the dates and the subject. */
 function renderHistory() {
   const { live } = state;
   const isLiveMode = state.mode === 'live';
@@ -550,7 +550,7 @@ function renderHistory() {
   const loading = isLiveMode && !live.checkedAt;
   const { day, compare } = readDates(route().rest);
   historyShown = isLiveMode && !loading
-    ? buildHistory(live.all, { now, sources: live.sources, archive: live.archive, error: live.error, day, compare }) : null;
+    ? buildHistory(live.all, { now, sources: live.sources, archive: live.archive, error: live.error, day, compare, subject: route().rest[2] }) : null;
   paint($('#page'), historyParts({
     data: historyShown,
     mode: state.mode,
@@ -662,6 +662,9 @@ let editionTop = 0; // The same for the Daily briefing and the archive.
 let editionShown = null; // Their address while one is on screen.
 let editionLeft = null; // The one from which the reader opened a guide.
 let historyShown = null; // The archive, as last drawn.
+let pressed = null; // The link just used on the page, until the address follows it.
+let origin = null; // The archive link that last led to another part of the page, for the way back.
+let editionLink = null; // The link that opened the guide.
 let lastStory = '';
 const intelligenceExpanded = {};
 let intelligenceMethodologyOpen = false;
@@ -670,6 +673,23 @@ let intelligenceShown = null; // What changed, as last drawn.
 const intelligenceBriefing = { scope: 'all', lane: '', topic: '', expanded: false };
 const intelligenceDisclosed = new Set(); // Open evidence and timelines.
 const visits = createVisits();
+
+const pageLink = (id) => $(`#page a[data-id="${CSS.escape(id)}"]`);
+/** Shows and focuses a part of the archive page, such as the comparison. */
+function openPart(id) {
+  const heading = $(`#${id}`);
+  heading?.scrollIntoView({ block: 'start' });
+  heading?.focus({ preventScroll: true });
+}
+/** Remembers the link by click, because Safari does not focus links that are clicked. */
+function followLink(event) {
+  const el = event.target.closest('#page a[href^="#"]');
+  pressed = null;
+  if (!el || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const { id, target } = el.dataset;
+  if (el.hash !== location.hash) pressed = { to: el.hash, id, target };
+  else if (target) openPart(target); // The address stays the same, so nothing else would happen.
+}
 
 function render() {
   const { name, id } = route();
@@ -681,15 +701,19 @@ function render() {
   stopPlaying();
   jumps?.close();
   jumps = null;
+  const link = pressed?.to === location.hash ? pressed : null;
+  pressed = null;
   if (shown === 'world' && view !== 'world') listTop = $('#updates').scrollTop;
   if (editionShown || view === 'world') {
     editionTop = view === 'guide' ? $('#page').scrollTop : 0;
     editionLeft = view === 'guide' ? editionShown : null;
+    editionLink = view === 'guide' ? link?.id : null;
   }
   const back = shown === 'guide' && editionLeft !== null && editionAddress() === editionLeft; // From a guide, an edition opens where the reader left it.
   const switching = isArchive() && Boolean(editionShown?.startsWith('#/briefings/archive')); // Other dates on the same page.
-  const chosen = switching && document.activeElement?.closest('.history-picker a')?.dataset.id;
-  const keptTop = switching ? $('#page').scrollTop : 0;
+  const next = switching ? nextFocus({ address: location.hash, pressed: link, origin, active: document.activeElement?.closest('.history-picker a')?.dataset.id }) : {};
+  const keptTop = switching ? next.top ?? $('#page').scrollTop : 0;
+  if (switching) origin = next.target ? { from: editionShown, id: link.id, top: $('#page').scrollTop } : null;
   editionShown = editionAddress();
   state.tour = -1;
   document.body.className = view;
@@ -718,10 +742,11 @@ function render() {
     const target = name === 'glossary' && ($(`#term-${CSS.escape(id || '-')}`) ?? $('#glossary-heading'));
     $('#page').scrollTop = back ? editionTop : keptTop;
     target?.scrollIntoView?.({ block: 'center' });
-    focus = target || (chosen && $(`.history-picker [data-id="${chosen}"]`)) || (back && $(`#page :is(h2, h3) a[href="#/story/${CSS.escape(lastStory)}"]`)) || $('#page h1');
+    if (next.target) { openPart(next.target); focus = $(`#${next.target}`); }
+    focus ??= target || (next.id && pageLink(next.id)) || (back && editionLink && pageLink(editionLink)) || (back && $(`#page :is(h2, h3) a[href="#/story/${CSS.escape(lastStory)}"]`)) || $('#page h1');
   }
   if (!first && !isWatchOverlay()) focus?.focus({ preventScroll: true });
-  if (switching && historyShown?.primary && historyShown.secondary) announce(`Showing ${editionNames(historyShown)}`);
+  if (switching && historyShown?.primary && historyShown.secondary) announce(`Showing ${editionNames(historyShown)}${historyShown.timeline ? `, with the timeline for ${historyShown.timeline.name}` : ''}`);
   shown = view;
   const daily = parseDailyRoute(location.hash);
   if (view === 'world' && daily.open) watch.openDaily(daily.now);
@@ -889,6 +914,7 @@ const actions = {
 
 document.addEventListener('click', (event) => {
   if (event.target.closest('a')) jumps?.save(); // The browser’s Back button then returns to this place.
+  followLink(event);
   const hoursButton = event.target.closest('[data-intelligence-hours]');
   if (hoursButton) {
     state.intelligenceHours = Number(hoursButton.dataset.intelligenceHours);

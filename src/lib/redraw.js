@@ -38,7 +38,9 @@ export function paint(box, parts) {
 }
 
 const controls = (box) => [...box.querySelectorAll('a, button, summary')];
-const headlines = (box) => [...box.querySelectorAll(':is(h2, h3) a[href^="#/story/"]')].map((el) => ({ key: el.getAttribute('href'), rect: el.getBoundingClientRect() }));
+/** A story in a subject timeline can also be a headline of the page, so there its own id is the key. Hidden ones have no place. */
+const headlines = (box) => [...box.querySelectorAll(':is(h2, h3) a[href^="#/story/"], .subject-day h4 a')].filter((el) => !el.closest('details:not([open])'))
+  .map((el) => ({ key: el.dataset.id ?? el.getAttribute('href'), rect: el.getBoundingClientRect() }));
 
 /** Runs `draw`, then puts focus and the story being read back where they were. A reader at the top stays there. */
 export function keepPlace(box, draw) {
