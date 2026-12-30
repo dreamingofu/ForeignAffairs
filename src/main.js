@@ -7,7 +7,9 @@ import 'leaflet/dist/leaflet.css';
 import './styles.css';
 import { demoEvents } from './data/demo.js';
 import { glossary } from './data/glossary.js';
+import { safeLink, sourceName, sources } from './data/sources.js';
 import { icons } from './icons.js';
+import { mergeLive, publisherCount, toStories } from './lib/coverage.js';
 import { clock, filterEvents, timeAgo, timelineLabel, timelineTicks, withLeadFirst } from './lib/events.js';
 import { html, raw } from './lib/html.js';
 import { createMap, insetMarkup } from './map.js';
@@ -27,12 +29,17 @@ const state = {
   mode: store.read('meridian-mode', 'demo') === 'live' ? 'live' : 'demo',
   hours: 24, topic: '', severity: '', query: '', position: 1, playing: false, tour: -1, satellite: false,
   saved: store.read('meridian-saved', []),
-  live: { items: [], fetchedAt: null, checkedAt: null, stale: false, error: null, loading: false },
+  live: { items: [], sources: [], checkedAt: null, error: null, loading: false },
 };
 
 const allEvents = () => (state.mode === 'live' ? state.live.items : demoEvents);
-const savedCopy = (id) => state.saved.find((e) => e.id === id);
-const findEvent = (id) => demoEvents.find((e) => e.id === id) ?? state.live.items.find((e) => e.id === id) ?? savedCopy(id);
+const liveStory = (id) => toStories(state.live.items.filter((e) => e.id === id), state.live.items)[0];
+/** A bookmark covers its whole group, so it still shows when newer coverage takes the headline. */
+const savedCopy = (id) => {
+  const ids = [id, ...(liveStory(id)?.coverage ?? []).map((c) => c.id)];
+  return state.saved.find((e) => ids.includes(e.id));
+};
+const findEvent = (id) => demoEvents.find((e) => e.id === id) ?? liveStory(id) ?? savedCopy(id);
 const isLive = (e) => e.id.startsWith('live-');
 const route = () => {
   const [name = '', id = ''] = location.hash.replace(/^#\/?/, '').split('/');
@@ -52,6 +59,22 @@ const map = createMap($('#stage'), {
 
 const time = (e) => html`<time data-time="${e.publishedAt ?? ''}" ${e.publishedAt ? raw(`datetime="${new Date(e.publishedAt).toISOString()}"`) : ''}>${timeAgo(e.publishedAt, Date.now())}</time>`;
 const severityDot = (e) => html`<i class="dot ${e.severity}"></i>`;
+const inWords = new Intl.ListFormat('en-GB');
+const publisher = (e) => (isLive(e) ? sourceName(e.source) : 'Illustrative');
+
+/** Bookmarks from before sources existed have no coverage list, only their own BBC link. */
+const coverageOf = (e) => e.coverage ?? [e];
+
+/** One link per original article, for lists. */
+function originals(e) {
+  const list = coverageOf(e);
+  const count = publisherCount(e);
+  return html`<p class="fine originals">${list.length > 1 && html`<span>${list.length} articles, ${count} ${count === 1 ? 'publisher' : 'publishers'}. Similar headlines, likely the same event.</span> `}Read at ${list.map((c, i) => {
+    const link = safeLink(c.link, c.source);
+    const name = sourceName(c.source);
+    return html`${i > 0 && ' · '}${link ? html`<a href="${link}" target="_blank" rel="noopener noreferrer" title="${c.title}" aria-label="${name}: ${c.title}">${name}</a>` : name}`;
+  })}</p>`;
+}
 const placeNote = (e) => (e.place ? `Near ${e.place.name} (estimated)` : 'No location estimate');
 
 function saveButton(e) {
@@ -101,10 +124,10 @@ function renderResults() {
   const query = state.query.trim().toLowerCase();
   box.hidden = !query;
   if (!query) return;
-  const stories = filterEvents(allEvents(), { now: Date.now(), hours: 1e6, query }).slice(0, 6);
+  const stories = toStories(filterEvents(allEvents(), { now: Date.now(), hours: 1e6, query }), allEvents()).slice(0, 6);
   const terms = Object.entries(glossary).filter(([, t]) => `${t.term} ${t.definition}`.toLowerCase().includes(query)).slice(0, 4);
   box.innerHTML = html`
-    ${stories.length > 0 && html`<h2>Stories</h2>${stories.map((e) => html`<a href="#/story/${e.id}">${severityDot(e)}<span>${e.title}<small>${e.place?.name ?? 'No location estimate'}</small></span></a>`)}`}
+    ${stories.length > 0 && html`<h2>Stories</h2>${stories.map((e) => html`<a href="#/story/${e.id}">${severityDot(e)}<span>${e.title}<small>${isLive(e) && `${publisher(e)} · `}${e.place?.name ?? 'No location estimate'}</small></span></a>`)}`}
     ${terms.length > 0 && html`<h2>Glossary</h2>${terms.map(([id, t]) => html`<a href="#/glossary/${id}"><span>${t.term}<small>${t.definition}</small></span></a>`)}`}
     ${!stories.length && !terms.length && html`<p>No stories or terms match “${state.query.trim()}”.</p>`}`;
 }
@@ -113,10 +136,9 @@ function renderResults() {
 
 function visibleEvents() {
   const now = Date.now();
-  return withLeadFirst(filterEvents(allEvents(), {
-    now, hours: state.hours, asOf: state.position >= 1 ? now : now - state.hours * HOUR * (1 - state.position),
-    topic: state.topic, severity: state.severity, query: state.query,
-  }));
+  const time = { now, hours: state.hours, asOf: state.position >= 1 ? now : now - state.hours * HOUR * (1 - state.position) };
+  const matches = filterEvents(allEvents(), { ...time, topic: state.topic, severity: state.severity, query: state.query });
+  return withLeadFirst(toStories(matches, filterEvents(allEvents(), time)));
 }
 
 const options = (list, current) => list.map(([value, label]) => html`<option value="${value}" ${String(value) === String(current) ? raw('selected') : ''}>${label}</option>`);
@@ -157,25 +179,37 @@ function updateTimeline() {
   play.setAttribute('aria-label', state.playing ? 'Pause timeline' : 'Play timeline');
 }
 
+function sourceStatus(source) {
+  const status = state.live.sources.find((s) => s.id === source.id);
+  let note = '';
+  if (status?.stale) note = `not refreshed, from ${timelineLabel(status.fetchedAt, 48)}`;
+  else if (status?.error) note = 'unavailable';
+  else if (status) note = clock(status.fetchedAt);
+  return html`<li class="${status?.error ? 'failed' : ''}"><a href="${source.home}" target="_blank" rel="noopener noreferrer">${source.name}</a> ${note}</li>`;
+}
+
 function liveStatus() {
   const { live } = state;
-  const updated = live.fetchedAt && `Updated ${clock(live.fetchedAt)}`;
+  const loaded = live.sources.filter((s) => s.fetchedAt !== null);
+  const failed = live.sources.filter((s) => s.error);
   let message;
-  if (live.loading && !live.fetchedAt) message = 'Loading BBC World headlines…';
-  else if (live.error && live.fetchedAt) message = `Could not refresh. Showing headlines from ${timelineLabel(live.fetchedAt, 48)}.`;
-  else if (live.error) message = 'Live headlines are unavailable. Check your connection, then refresh.';
-  else if (updated) message = `${updated}. Checks every 5 minutes.`;
-  return html`<div class="source ${live.error ? 'problem' : ''}">
+  if (live.error && loaded.length) message = 'Could not refresh. Showing the last headlines received.';
+  else if (live.error || (live.sources.length && !loaded.length)) message = 'Live headlines are unavailable. Check your connection, then refresh.';
+  else if (!live.sources.length) message = 'Loading headlines…';
+  else if (failed.length) message = `${failed.length} of ${live.sources.length} sources could not refresh.`;
+  else message = `Updated ${clock(Math.max(...loaded.map((s) => s.fetchedAt)))}. Checks every 5 minutes.`;
+  return html`<div class="source ${live.error || failed.length ? 'problem' : ''}">
     <p>${message} <button data-action="refresh" ${live.loading ? raw('disabled') : ''}>${live.loading ? 'Refreshing…' : 'Refresh'}</button></p>
-    <p class="fine">Headlines from <a href="https://www.bbc.co.uk/news/world" target="_blank" rel="noopener">BBC News</a>. Places and severity are keyword estimates by Meridian, not BBC ratings.</p>
+    <ul class="fine" aria-label="Sources and when each was last received">${sources.map(sourceStatus)}</ul>
+    <p class="fine">Places, severity and grouping are keyword estimates by Meridian, not the publishers’. Nothing here has been checked by Meridian.</p>
   </div>`;
 }
 
 function storyRow(e) {
   return html`<article class="row">
-    <h3>${severityDot(e)}<a href="#/story/${e.id}">${e.title}</a> <span class="meta">· ${time(e)}</span></h3>
+    <h3>${severityDot(e)}<a href="#/story/${e.id}">${e.title}</a> <span class="meta">· ${isLive(e) && `${publisher(e)} · `}${time(e)}</span></h3>
     <p>${e.summary}</p>
-    ${isLive(e) && html`<p class="fine">${SEVERITY[e.severity]} severity (estimated) · ${placeNote(e)}</p>`}
+    ${isLive(e) && html`<p class="fine">${SEVERITY[e.severity]} severity (estimated) · ${placeNote(e)}</p>${originals(e)}`}
   </article>`;
 }
 
@@ -189,11 +223,11 @@ function renderUpdates(events) {
     ${live && liveStatus()}
     ${lead ? html`
       <article class="lead-story">
-        <p class="severity">${severityDot(lead)}<strong>${SEVERITY[lead.severity]}${live && ' (estimated)'}</strong> <span class="meta">· ${time(lead)}</span></p>
+        <p class="severity">${severityDot(lead)}<strong>${SEVERITY[lead.severity]}${live && ' (estimated)'}</strong> <span class="meta">· ${live && `${publisher(lead)} · `}${time(lead)}</span></p>
         ${lead.image && html`<a class="crop" href="#/story/${lead.id}" tabindex="-1" aria-hidden="true"><img class="${lead.photo ? '' : 'relief'}" src="${lead.photo ?? lead.image}" alt="" /></a>`}
         <h2><a href="#/story/${lead.id}">${lead.title}</a></h2>
         <p>${lead.summary}</p>
-        ${live && html`<p class="fine">${placeNote(lead)}</p>`}
+        ${live && html`<p class="fine">${placeNote(lead)}</p>${originals(lead)}`}
         ${term && html`<a class="term-card" href="#/story/${lead.id}">${icons.book}<span><strong>What’s ${/^(sanctions|war|international|food|collective|humanitarian|inflation|loss|El)/i.test(term.term) ? '' : /^[aeiou]/i.test(term.term) ? 'an ' : 'a '}${term.term === 'El Niño' ? term.term : term.term[0].toLowerCase() + term.term.slice(1)}?</strong>${term.definition}</span></a>`}
       </article>
       ${rest.map(storyRow)}`
@@ -210,8 +244,21 @@ function updateWorld() {
 
 /* ---------- Field guide ---------- */
 
+/** The other articles in this group, each with its own headline, time and link. */
+function relatedCoverage(e) {
+  const others = coverageOf(e).filter((c) => c.id !== e.id);
+  const count = publisherCount(e);
+  return html`<h2 class="label-heading">Similar coverage</h2>
+    <ul class="coverage">${others.map((c) => {
+      const link = safeLink(c.link, c.source);
+      return html`<li>${link ? html`<a href="${link}" target="_blank" rel="noopener noreferrer">${c.title}</a>` : c.title} <span class="fine">${sourceName(c.source)} · ${time(c)}</span></li>`;
+    })}</ul>
+    <p class="fine">${others.length + 1} articles from ${count} ${count === 1 ? 'publisher' : 'publishers'}, grouped by similar headlines. They may describe different events or share one agency report.</p>`;
+}
+
 function renderGuide(e) {
   const live = isLive(e);
+  const link = live && safeLink(e.link, e.source);
   const term = glossary[e.term];
   const at = demoEvents.indexOf(e);
   const neighbour = (step) => demoEvents[(at + step + demoEvents.length) % demoEvents.length].id;
@@ -219,10 +266,11 @@ function renderGuide(e) {
   $('#guide').innerHTML = html`
     <div class="guide-scroll" tabindex="0" role="group" aria-label="Guide text">
       <div class="guide-top"><a class="back" href="#/">${icons.left} World view</a>${saveButton(e)}</div>
-      <p class="kicker">${live ? 'BBC News' : 'Field guide'} <span>${live ? time(e) : `${pad(e.number)} / ${pad(demoEvents.length)}`}</span>${!live && html`<em class="tag">Illustrative story</em>`}</p>
+      <p class="kicker">${live ? publisher(e) : 'Field guide'} <span>${live ? time(e) : `${pad(e.number)} / ${pad(demoEvents.length)}`}</span>${!live && html`<em class="tag">Illustrative story</em>`}</p>
       <h1 tabindex="-1" class="${e.title.length > 46 ? 'long' : ''}">${e.title}</h1>
       <p class="body">${e.body ?? e.summary}</p>
       ${live && html`<p class="fine">${SEVERITY[e.severity]} severity, estimated ${e.severityMatch ? `from the word “${e.severityMatch}”` : 'because no alert words were found'}. ${e.place ? `Location estimated from ${e.place.basis === 'nationality' ? 'a nationality in the text' : `the ${e.place.basis}`}: ${e.place.name}.` : 'No location could be estimated.'}</p>`}
+      ${live && coverageOf(e).length > 1 && relatedCoverage(e)}
       <hr />
       ${term ? html`
         <h2 class="label-heading">Key term</h2>
@@ -230,11 +278,11 @@ function renderGuide(e) {
         <p>${term.definition}</p>
         <h2 class="label-heading">Why it matters</h2>
         <p>${e.why ?? term.why}</p>
-        ${live && html`<p class="fine">Term and background by Meridian, not the BBC.</p>`}`
+        ${live && html`<p class="fine">Term and background by Meridian, not ${publisher(e)}.</p>`}`
       : html`<h2 class="label-heading">Key term</h2><p>No glossary term matches this headline. <a href="#/glossary">Browse the glossary</a>.</p>`}
     </div>
     <div class="guide-actions">
-      ${live ? html`<a class="primary" href="${e.link}" target="_blank" rel="noopener">Read at BBC News ${icons.right}</a>`
+      ${live ? link && html`<a class="primary" href="${link}" target="_blank" rel="noopener noreferrer">Read at ${publisher(e)} ${icons.right}</a>`
       : html`<button class="primary" data-action="tour">${e.route ? 'Follow the route' : 'Tour the map'} ${icons.right}</button>
         <a class="step" href="#/story/${neighbour(-1)}" aria-label="Previous field guide">${icons.left}</a>
         <a class="step" href="#/story/${neighbour(1)}" aria-label="Next field guide">${icons.right}</a>`}
@@ -275,16 +323,16 @@ function showTour(step) {
 /* ---------- Pages ---------- */
 
 function renderBriefings(saved) {
-  const events = saved ? state.saved : withLeadFirst(allEvents());
+  const events = saved ? state.saved : withLeadFirst(toStories(allEvents()));
   const live = state.mode === 'live';
   $('#page').innerHTML = html`
     <h1 tabindex="-1">${saved ? 'Saved stories' : 'Briefings'}</h1>
-    <p class="intro">${saved ? 'Stories you saved on this device.' : live ? 'Every headline in the current BBC World feed.' : 'Illustrative stories, each paired with a field guide.'}</p>
+    <p class="intro">${saved ? 'Stories you saved on this device.' : live ? `Current headlines from ${inWords.format(sources.map((s) => s.name))}.` : 'Illustrative stories, each paired with a field guide.'}</p>
     ${!saved && live && liveStatus()}
     ${events.length ? html`<div class="briefings">${events.map((e) => html`<article>
-      <p class="severity">${severityDot(e)}<strong>${e.topic}</strong> <span class="meta">· ${isLive(e) ? 'BBC News' : 'Illustrative'} · ${time(e)}</span>${saveButton(e)}</p>
+      <p class="severity">${severityDot(e)}<strong>${e.topic}</strong> <span class="meta">· ${publisher(e)} · ${time(e)}</span>${saveButton(e)}</p>
       <h2><a href="#/story/${e.id}">${e.title}</a></h2><p>${e.summary}</p>
-      ${isLive(e) && html`<p class="fine">${SEVERITY[e.severity]} severity (estimated) · ${placeNote(e)}</p>`}
+      ${isLive(e) && html`<p class="fine">${SEVERITY[e.severity]} severity (estimated) · ${placeNote(e)}</p>${originals(e)}`}
       ${glossary[e.term] && html`<p class="fine">Key term: <a href="#/glossary/${e.term}">${glossary[e.term].term}</a></p>`}
     </article>`)}</div>`
     : saved ? html`<p>Nothing saved yet. Open a story and choose the bookmark to keep it here.</p>` : ''}`;
@@ -357,8 +405,7 @@ async function refreshLive() {
   try {
     const response = await fetch('/api/news');
     const data = await response.json();
-    live.error = data.error;
-    if (data.fetchedAt) Object.assign(live, { items: data.items, fetchedAt: data.fetchedAt });
+    Object.assign(live, mergeLive(live, data), { error: null });
   } catch {
     live.error = 'The local Meridian server did not answer.';
   }
@@ -388,7 +435,7 @@ function setMode(mode) {
   if (['map', 'briefings'].includes(route().name)) render();
   else location.hash = '#/';
   $(`[data-mode="${mode}"]`)?.focus();
-  announce(mode === 'live' ? 'Showing live BBC headlines' : 'Showing illustrative demo stories');
+  announce(mode === 'live' ? 'Showing live headlines' : 'Showing illustrative demo stories');
 }
 
 /* ---------- Timeline playback ---------- */
@@ -418,7 +465,8 @@ function togglePlay() {
 
 function toggleSaved(id) {
   const event = findEvent(id);
-  state.saved = savedCopy(id) ? state.saved.filter((e) => e.id !== id) : [...state.saved, event];
+  const saved = savedCopy(id);
+  state.saved = saved ? state.saved.filter((e) => e !== saved) : [...state.saved, event];
   store.write('meridian-saved', state.saved);
   announce(savedCopy(id) ? 'Story saved' : 'Story removed from saved');
   if (route().name === 'saved') renderBriefings(true);

@@ -1,35 +1,42 @@
 import { createHash } from 'node:crypto';
 import { XMLParser } from 'fast-xml-parser';
+import { safeLink, sources } from '../src/data/sources.js';
 import { estimateLocation, estimateSeverity, estimateTopic, matchTerm } from '../src/lib/estimate.js';
 
-export const FEED_URL = 'https://feeds.bbci.co.uk/news/world/rss.xml';
 const TTL = 5 * 60e3;
 const RETRY_AFTER_FAILURE = 30e3;
+const TIMEOUT = 6e3; // One silent source must not hold up the others for long.
+const SUMMARY_LENGTH = 300;
 
-const parser = new XMLParser({ isArray: (name) => name === 'item', parseTagValue: false });
+const parser = new XMLParser({ isArray: (name) => name === 'item' || name === 'category', parseTagValue: false, htmlEntities: true });
 const text = (value) => String(value?.['#text'] ?? value ?? '').replace(/\s+/g, ' ').trim();
 
-function bbcLink(value) {
-  try {
-    const url = new URL(text(value));
-    return url.protocol === 'https:' && /(^|\.)bbc\.(co\.uk|com)$/.test(url.hostname) ? url.href : null;
-  } catch {
-    return null;
-  }
-}
+const named = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+/** Feed text can hold HTML inside the XML. The page escapes the result, so this is for legibility. */
+const plain = (value) => text(text(value).replace(/<\/?[a-z][^>]*>/gi, ' ')
+  .replace(/&(?:#(\d{1,6})|#x([\da-f]{1,5})|(amp|lt|gt|quot|apos|nbsp));/gi, (_, dec, hex, name) =>
+    (name ? named[name.toLowerCase()] : String.fromCodePoint(dec ? Number(dec) : parseInt(hex, 16)))));
+const shorten = (value) => (value.length <= SUMMARY_LENGTH ? value : `${value.slice(0, SUMMARY_LENGTH + 1).replace(/\s+\S*$/, '')}…`);
 
-export function parseFeed(xml) {
+export function parseFeed(xml, source) {
   const channel = parser.parse(xml)?.rss?.channel;
   if (!channel) throw new Error('The response was not a readable RSS feed');
+  const seen = new Set();
   return (channel.item ?? []).flatMap((item) => {
-    const title = text(item.title);
-    const link = bbcLink(item.link);
-    if (!title || !link) return [];
-    const summary = text(item.description);
+    const title = plain(item.title);
+    const link = safeLink(text(item.link), source.id);
+    if (!title || !link || item.category?.some((c) => /^sports?$/i.test(text(c)))) return [];
+    const key = text(item.guid) || link;
+    // The BBC key has no prefix, because existing bookmarks use it.
+    const id = `live-${createHash('sha1').update(source.id === 'bbc' ? key : `${source.id}:${key}`).digest('hex').slice(0, 12)}`;
+    if (seen.has(id) || seen.has(link)) return [];
+    seen.add(id).add(link);
+    const summary = shorten(plain(item.description));
     const time = Date.parse(text(item.pubDate));
     const { level, matched } = estimateSeverity(`${title} ${summary}`);
     return [{
-      id: `live-${createHash('sha1').update(text(item.guid) || link).digest('hex').slice(0, 12)}`,
+      id,
+      source: source.id,
       title,
       summary,
       link,
@@ -44,38 +51,44 @@ export function parseFeed(xml) {
 }
 
 /** Fetches one fixed feed, caches it, and never replaces missing news with anything else. */
-export function createNewsService({ fetch = globalThis.fetch, now = Date.now } = {}) {
+function createSource(source, { fetch, now }) {
   let cache = null;
   let failure = null;
   let pending = null;
 
   async function refresh() {
     try {
-      const response = await fetch(FEED_URL, { signal: AbortSignal.timeout(10e3) });
-      if (!response.ok) throw new Error(`BBC feed answered with status ${response.status}`);
-      cache = { items: parseFeed(await response.text()), fetchedAt: now() };
+      const response = await fetch(source.feed, { signal: AbortSignal.timeout(TIMEOUT) });
+      if (!response.ok) throw new Error(`The feed answered with status ${response.status}`);
+      cache = { items: parseFeed(await response.text(), source), fetchedAt: now() };
       failure = null;
     } catch (error) {
       failure = { message: error.message, at: now() };
     }
   }
 
+  return async () => {
+    const fresh = cache && now() - cache.fetchedAt < TTL;
+    const waiting = failure && now() - failure.at < RETRY_AFTER_FAILURE;
+    if (!fresh && !waiting) {
+      pending ??= refresh().finally(() => { pending = null; });
+      await pending;
+    }
+    return {
+      items: cache?.items ?? [],
+      status: { id: source.id, fetchedAt: cache?.fetchedAt ?? null, stale: Boolean(cache && failure), error: failure?.message ?? null },
+    };
+  };
+}
+
+/** Every source has its own cache, clock and failure, so one outage leaves the rest alone. */
+export function createNewsService({ fetch = globalThis.fetch, now = Date.now } = {}) {
+  const readers = sources.map((source) => createSource(source, { fetch, now }));
   return {
     async get() {
-      const fresh = cache && now() - cache.fetchedAt < TTL;
-      const waiting = failure && now() - failure.at < RETRY_AFTER_FAILURE;
-      if (!fresh && !waiting) {
-        pending ??= refresh().finally(() => { pending = null; });
-        await pending;
-      }
-      const body = {
-        source: 'BBC News: World (RSS)',
-        items: cache?.items ?? [],
-        fetchedAt: cache?.fetchedAt ?? null,
-        stale: Boolean(cache && failure),
-        error: failure?.message ?? null,
-      };
-      return { status: cache ? 200 : 502, body };
+      const results = await Promise.all(readers.map((read) => read()));
+      const loaded = results.some((r) => r.status.fetchedAt !== null);
+      return { status: loaded ? 200 : 502, body: { items: results.flatMap((r) => r.items), sources: results.map((r) => r.status) } };
     },
   };
 }
