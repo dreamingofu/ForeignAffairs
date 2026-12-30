@@ -108,6 +108,7 @@ export function dailyBriefing(items, prefs, now = Date.now()) {
 
   return {
     rows,
+    matched: allMatched, // Newest first, and not only the selected rows.
     total: allMatched.length,
     high: allMatched.filter((row) => row.story.severity === 'high').length,
     publishers: publishers.size,

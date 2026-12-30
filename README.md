@@ -146,6 +146,15 @@ The daily briefing on the Briefings page picks at most five Live stories publish
 
 In Demo, the briefing shows invented examples, labelled as such, with no source counts.
 
+### Your briefing
+
+**Your briefing**, a tab on the Briefings page at `./?mode=live#/briefings/personal`, shows the Live stories of the last 24 hours that match the countries and subjects of your Watchlist. **Manage interests** opens them, and a change shows at once, also when it is made in another tab. Alert severity and pause settings do not affect this page.
+
+- **Matches.** Every matching story is listed once, with the interests it matched, its original reports, its source assessment and a save button. The order is that of the **Daily** tab of the Watchlist, and longer lists open on request.
+- **Since your last visit.** The page names the time of your last visit to it and sets apart new stories and known stories with new reports. A page that a publisher only dates or lists again is not new, and a changed interest does not make older stories new. A report that reached its feed late can count as already published.
+- **Visits.** This baseline is separate from that of Intelligence. It stays in the browser's local storage, with digests of the pages held at the time, and is never sent to the server. A visit counts once Live results for your interests are shown. Failed loads, Demo and a page without interests do not count. It lasts until the page is reloaded or closed.
+- **Gaps.** Sources that could not be refreshed and a short archive are named, and without an answer the page does not claim that there is nothing new. If your last visit was more than 24 hours ago, it says which period is not shown.
+
 ### Past dates and comparison
 
 `src/intelligence/history.js` rebuilds the briefing of any of the last seven completed dates and sets it beside another one. A date here runs from midnight to midnight UTC, unlike the rolling briefing above. Today is not included, because it is not over.
@@ -184,6 +193,7 @@ uv run --with numpy --with pillow --with scipy scripts/bake_maps.py hormuz   # o
 - `src/main.js`: state, routes and page rendering
 - `src/map.js`: Leaflet map, layers, pins and guided tours
 - `src/context`: background for live guides, section bar and archive handling
+- `src/watch`: the Watchlist, its alerts and Your briefing
 - `src/intelligence`: lanes, what changed, the daily briefing, past dates, saved editions, source assessments and the last visit
 - `src/countries`: Country Intelligence pages and researched histories
 - `src/lib`: tested logic (filters, estimates, coverage grouping, geometry, escaping)

@@ -9,7 +9,10 @@ import './intelligence/daily.css';
 import './intelligence/history.css';
 import './context/context.css';
 import './watch/watch.css';
+import './watch/personal.css';
 import { parseDailyRoute } from './watch/push-client.js';
+import { buildPersonal, heldPages, interestsOf, PERSONAL_VISIT_KEY } from './watch/personal.js';
+import { personalParts } from './watch/personal-view.js';
 import { createWatch } from './watch/ui.js';
 import { archiveSummary, combine, inWindow, preferCurrent, splitStories, takeArchive } from './context/archive.js';
 import { followSections } from './context/jumps.js';
@@ -86,7 +89,10 @@ const watch = createWatch({
   onKeepAliveChange: () => followLive(),
   onClose: () => {
     if (isWatchOverlay()) history.replaceState(history.state, '', `${location.pathname}${location.search}#/`);
+    // The button that opened the dialog is gone if the interests changed.
+    if (isPersonal() && document.activeElement === document.body) $('#page [data-action="watch-manage"]')?.focus({ preventScroll: true });
   },
+  onPrefsChange: () => { if (isPersonal() && shown === 'pages') keepPlace($('#page'), renderPersonal); },
   onOpenStory: (id) => { location.hash = `#/story/${id}`; },
 });
 
@@ -572,9 +578,37 @@ function renderHistory() {
 }
 
 const isArchive = () => route().name === 'briefings' && route().id === 'archive';
-/** The address of the briefing or archive edition on screen, or null elsewhere. */
+/** The address of the daily or personal briefing or the archive edition on screen, or null elsewhere. */
 const editionAddress = () => (route().name === 'briefings' && route().id !== 'all' ? location.hash : null);
-const renderBriefingsPage = () => (isArchive() ? renderHistory() : route().id === 'all' ? renderBriefings(false) : renderDaily());
+const isPersonal = () => route().name === 'briefings' && route().id === 'personal';
+const renderBriefingsPage = () => (isArchive() ? renderHistory() : isPersonal() ? renderPersonal() : route().id === 'all' ? renderBriefings(false) : renderDaily());
+
+/** The stories of the last 24 hours that match the watchlist, set against the last visit to this page. */
+function renderPersonal() {
+  const { live } = state;
+  const isLiveMode = state.mode === 'live';
+  const now = Date.now();
+  const loading = isLiveMode && !live.checkedAt;
+  const prefs = watch.preferences();
+  if (isLiveMode && interestsOf(prefs) && !live.error && live.sources.some(isCurrent)) personalVisits.enter(now, () => heldPages(live.all));
+  const visit = personalVisits.current();
+  paint($('#page'), personalParts({
+    data: buildPersonal(isLiveMode ? live.all : [], { prefs, sources: live.sources, visit, now }),
+    visit,
+    mode: state.mode,
+    now,
+    sources: live.sources,
+    error: live.error,
+    message: isLiveMode ? liveMessage(live, updates.connection) : '',
+    loading,
+    refreshing: live.refreshing,
+    disclosed: intelligenceDisclosed,
+    save: saveButton,
+    credit: (story) => authorCredit(story) && html`<span>${authorCredit(story)}</span>`,
+    archive: archiveNote,
+    archiveState: live.archive,
+  }));
+}
 
 /** What changed is null in Demo and before the first answer. */
 function intelligenceChanges(data, now) {
@@ -677,6 +711,7 @@ let intelligenceShown = null; // What changed, as last drawn.
 const intelligenceBriefing = { scope: 'all', lane: '', topic: '', expanded: false };
 const intelligenceDisclosed = new Set(); // Open evidence and timelines.
 const visits = createVisits();
+const personalVisits = createVisits(undefined, PERSONAL_VISIT_KEY); // Reading Intelligence is no visit to Your briefing.
 
 const pageLink = (id) => $(`#page a[data-id="${CSS.escape(id)}"]`);
 /** Shows and focuses a part of the archive page, such as the comparison. */
@@ -913,6 +948,7 @@ const actions = {
   },
   save: (el) => toggleSaved(el.dataset.id),
   'watch-open': () => watch.open(),
+  'watch-manage': () => watch.open('manage'),
   play: togglePlay,
   refresh: refreshNow,
   jump: (el) => jumps?.to(el.dataset.jump),

@@ -28,7 +28,7 @@ function canonicalPage(value) {
 }
 
 // Compact 128-bit non-cryptographic digest so state never stores raw URLs or private query strings.
-function pageToken(source, link) {
+export function pageToken(source, link) {
   const canonical = canonicalPage(link);
   if (!canonical) return null;
   const input = `${source ?? ''}\0${canonical}`;

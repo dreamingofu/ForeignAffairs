@@ -13,10 +13,10 @@ const inWords = new Intl.ListFormat('en-GB');
 const nothing = () => '';
 const ALL = html`<a href="#/briefings/all">All headlines</a>`;
 
-/** The three pages of Briefings. `current` is "daily", "all" or "archive". */
+/** The pages of Briefings. `current` is "daily", "personal", "all" or "archive". */
 export function briefingTabs(current) {
   const tab = (id, href, label) => html`<a href="${href}" ${id === current ? raw('aria-current="page"') : ''}>${label}</a>`;
-  return html`<nav class="daily-tabs" aria-label="Briefings">${tab('daily', '#/briefings', 'Daily briefing')}${tab('all', '#/briefings/all', 'All headlines')}${tab('archive', '#/briefings/archive', 'Archive')}</nav>`;
+  return html`<nav class="daily-tabs" aria-label="Briefings">${tab('daily', '#/briefings', 'Daily briefing')}${tab('personal', '#/briefings/personal', 'Your briefing')}${tab('all', '#/briefings/all', 'All headlines')}${tab('archive', '#/briefings/archive', 'Archive')}</nav>`;
 }
 
 /** Each story once, whatever headline its group has, and never more than the page is made for. */

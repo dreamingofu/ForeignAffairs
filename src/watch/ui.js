@@ -65,6 +65,7 @@ export function createWatch({
   onAnnounce = () => {},
   onKeepAliveChange = () => {},
   onClose = () => {},
+  onPrefsChange = () => {},
   onOpenStory = (id) => { location.hash = `#/story/${id}`; },
 }) {
   const validCountries = new Set(directory.map((c) => c.slug));
@@ -508,6 +509,7 @@ export function createWatch({
     syncBadge();
     syncRuleControls();
     onKeepAliveChange();
+    onPrefsChange();
   }
 
   function ensureDialog() {
@@ -719,6 +721,7 @@ export function createWatch({
     syncBadge();
     refreshOpenDialog({ full: true });
     onKeepAliveChange();
+    onPrefsChange();
   });
 
   subscribePushConfig((nextConfig) => {
@@ -765,6 +768,8 @@ export function createWatch({
   return {
     headerButton: () => watchHeaderButton({ unread: unreadCount(memory.alerts), paused: prefs.paused }),
     syncBadge,
+    /** The rules now in use. They can differ from storage when the browser blocks it. */
+    preferences: () => prefs,
     shouldKeepAlive: () => mode === 'live' && shouldKeepAlive(prefs, desktopStatus()),
     setMode(nextMode) {
       mode = nextMode;

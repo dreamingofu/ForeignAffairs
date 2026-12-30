@@ -41,7 +41,7 @@ const page = (overrides) => { const parts = historyParts({ ...live, ...overrides
 /* ---------- Finding the page and its dates ---------- */
 
 test('Archive is a tab beside the daily briefing and all headlines', () => {
-  assert.match(words(briefingTabs('daily')), /Daily briefing All headlines Archive/);
+  assert.match(words(briefingTabs('daily')), /Daily briefing Your briefing All headlines Archive/);
   assert.match(String(briefingTabs('archive')), /href="#\/briefings\/archive" aria-current="page">Archive/);
   assert.match(String(page().head), /<h1 tabindex="-1">Briefing Archive<\/h1>/);
   assert.equal(archivePath('2026-12-28', '2026-12-25'), '#/briefings/archive/2026-12-28/2026-12-25');
