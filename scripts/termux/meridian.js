@@ -11,7 +11,7 @@ const HOST = '127.0.0.1';
 const LOG_LIMIT = 1024 * 1024; // One older file is kept, so logs use at most twice this.
 const START_WAIT = 20e3;
 const STOP_WAIT = 10e3;
-const STABLE = 60e3; // A server that ran this long is restarted at once again.
+const STABLE = 60e3; // After running this long, the wait before a restart is back at its shortest.
 const MAX_DELAY = 60e3;
 
 const release = fileURLToPath(new URL('../..', import.meta.url)).replace(/\/$/, '');
@@ -19,6 +19,7 @@ const home = process.env.MERIDIAN_HOME || join(homedir(), 'meridian');
 const current = join(home, 'current');
 const socket = join(home, 'run/control.sock');
 const logFile = join(home, 'logs/meridian.log');
+const tunnelConfig = join(home, 'tunnel/config.yml');
 
 function preflight() {
   const [major, minor] = process.versions.node.split('.').map(Number);
@@ -80,6 +81,7 @@ async function status() {
   }
   const ok = running.pid !== null && await healthy(running.port);
   console.log(`Meridian is ${ok ? 'healthy' : 'NOT healthy'}: http://${HOST}:${running.port}, release ${running.release}, restarts ${running.restarts}`);
+  if (running.tunnel) console.log(`Tunnel connector: ${running.tunnel.pid ? 'running' : 'waiting to restart'}, restarts ${running.tunnel.restarts}`);
   return ok;
 }
 
@@ -130,7 +132,64 @@ function log(text) {
 }
 const note = (text) => log(`${new Date().toISOString()} supervisor: ${text}\n`);
 
-/** Keeps one server running until told to stop. */
+/** Keeps the process that `launch` starts running until `stop`, which resolves once it has ended. */
+function keep(name, launch) {
+  let child = null;
+  let timer = null;
+  let restarts = 0;
+  let delay = 1000;
+  let stopped = null;
+
+  function run() {
+    const started = Date.now();
+    child = launch();
+    child.stdout.on('data', log);
+    child.stderr.on('data', log);
+    let ended = false;
+    const onEnd = (reason) => {
+      if (ended) return;
+      ended = true;
+      child = null;
+      if (stopped) return stopped();
+      if (Date.now() - started >= STABLE) delay = 1000;
+      note(`the ${name} ended (${reason}), next start in ${delay / 1000} s`);
+      timer = setTimeout(run, delay);
+      delay = Math.min(delay * 2, MAX_DELAY);
+      restarts += 1;
+    };
+    child.once('error', (error) => onEnd(error.message));
+    child.once('exit', (code, signal) => onEnd(signal ?? `code ${code}`));
+  }
+
+  process.once('exit', () => child?.kill()); // Only finds one when the supervisor itself fails.
+  run();
+  return {
+    state: () => ({ pid: child?.pid ?? null, restarts }),
+    stop: () => new Promise((resolve) => {
+      stopped = resolve;
+      clearTimeout(timer);
+      if (!child) return resolve();
+      child.kill('SIGTERM');
+      setTimeout(() => child?.kill('SIGKILL'), STOP_WAIT);
+    }),
+  };
+}
+
+function launchServer(port) {
+  const env = { ...process.env, NODE_ENV: 'production', PORT: String(port), MERIDIAN_ARCHIVE: join(home, 'data/news.sqlite') };
+  delete env.MERIDIAN_HOST; // The server is for this phone only, whatever the shell has set.
+  delete env.MERIDIAN_PUBLIC;
+  const guard = pathToFileURL(join(release, 'scripts/termux/guard.js')).href;
+  return spawn(process.execPath, ['--import', guard, 'server/index.js'], { cwd: release, env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
+}
+
+function launchTunnel() {
+  const env = { ...process.env };
+  delete env.LD_LIBRARY_PATH; // node.sh sets it for Node alone.
+  return spawn('cloudflared', ['tunnel', '--config', tunnelConfig, 'run'], { cwd: home, env, stdio: ['ignore', 'pipe', 'pipe'] });
+}
+
+/** Keeps one server, and one tunnel connector if it is configured, running until told to stop. */
 function supervise() {
   const DatabaseSync = preflight();
   const port = readPort();
@@ -142,51 +201,19 @@ function supervise() {
     return note('another supervisor is running, so this one ends');
   }
 
-  const env = { ...process.env, NODE_ENV: 'production', PORT: String(port), MERIDIAN_ARCHIVE: join(home, 'data/news.sqlite') };
-  delete env.MERIDIAN_HOST; // This setup is for this phone only, whatever the shell has set.
-  delete env.MERIDIAN_PUBLIC;
-  let child = null;
-  let timer = null;
-  let stopping = false;
-  let restarts = 0;
-  let delay = 1000;
+  note(`starting ${basename(release)} on ${HOST}:${port}`);
+  const server = keep('server', () => launchServer(port));
+  const tunnel = existsSync(tunnelConfig) ? keep('tunnel connector', launchTunnel) : null;
 
-  function finish() {
+  let stopping = false;
+  async function end() {
+    if (stopping) return;
+    stopping = true;
+    await Promise.all([server.stop(), tunnel?.stop()]);
     note('stopped');
     rmSync(socket, { force: true });
     lock.close();
     process.exit();
-  }
-
-  function run() {
-    const started = Date.now();
-    const guard = pathToFileURL(join(release, 'scripts/termux/guard.js')).href;
-    child = spawn(process.execPath, ['--import', guard, 'server/index.js'], { cwd: release, env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
-    child.stdout.on('data', log);
-    child.stderr.on('data', log);
-    let ended = false;
-    const onEnd = (reason) => {
-      if (ended) return;
-      ended = true;
-      child = null;
-      if (stopping) return finish();
-      if (Date.now() - started >= STABLE) delay = 1000;
-      note(`the server ended (${reason}), next start in ${delay / 1000} s`);
-      timer = setTimeout(run, delay);
-      delay = Math.min(delay * 2, MAX_DELAY);
-      restarts += 1;
-    };
-    child.once('error', (error) => onEnd(error.message));
-    child.once('exit', (code, signal) => onEnd(signal ?? `code ${code}`));
-  }
-
-  function end() {
-    if (stopping) return;
-    stopping = true;
-    clearTimeout(timer);
-    if (!child) return finish();
-    child.kill('SIGTERM');
-    setTimeout(() => child?.kill('SIGKILL'), STOP_WAIT);
   }
 
   rmSync(socket, { force: true }); // Left over from a killed supervisor: the lock shows that none runs.
@@ -194,12 +221,10 @@ function supervise() {
     client.on('error', () => {});
     client.once('data', (word) => {
       if (String(word) === 'stop') return end();
-      client.end(JSON.stringify({ port, release: basename(release), pid: child?.pid ?? null, restarts }));
+      client.end(JSON.stringify({ port, release: basename(release), ...server.state(), tunnel: tunnel?.state() }));
     });
   }).listen(socket);
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, end);
-  note(`starting ${basename(release)} on ${HOST}:${port}`);
-  run();
 }
 
 const commands = { activate, start, stop, status, restart: async () => { await stop(); return start(); }, supervise };
