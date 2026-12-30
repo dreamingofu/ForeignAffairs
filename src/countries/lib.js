@@ -60,9 +60,13 @@ export function searchTopics(query, { directory, profiles, deepProfiles, pairs }
   };
 
   const hits = [];
-  for (const pair of Object.values(pairs)) {
+  const allPairs = Object.values(pairs);
+  for (const pair of allPairs) {
     const country = pair.slugs.map(nameOf).join(' and ');
     if (has(fold(`${country} shared history relations`))) hits.push(hit({ country, title: 'Shared history', href: `#/${pair.key}` }, pair.summary));
+  }
+  for (const pair of allPairs) {
+    const country = pair.slugs.map(nameOf).join(' and ');
     for (const e of pair.timeline) {
       const text = entryText(e);
       if (has(fold(`${country} ${e.topics.join(' ')} ${e.date} ${text}`))) hits.push(hit({ country, title: e.title, date: e.date, href: `#/${pair.key}/${e.id}` }, text));
