@@ -311,3 +311,115 @@ test('both endpoints only answer GET', async (t) => {
   }
   assert.equal(requests.length, 0);
 });
+
+/** An archive that counts how often it is read, and returns `held`. */
+function stubArchive(held = []) {
+  const archive = {
+    reads: 0, held, works: true,
+    record: () => archive.works,
+    read: () => { archive.reads++; return { ok: true, items: archive.held, since: null }; },
+    firstSightings: () => ({ ok: true, rows: [] }),
+    close: () => {},
+  };
+  return archive;
+}
+/** What a page receives from `GET /api/news`. */
+async function page(handler) {
+  const response = fakeResponse();
+  await handler({ method: 'GET' }, response);
+  return { status: response.status, headers: response.headers, body: JSON.parse(response.text) };
+}
+
+test('pages share one prepared answer until the next feed result, whatever that is', async (t) => {
+  const archive = stubArchive();
+  const { service, answer, wait } = setup(t, { archive });
+  const handler = newsHandler(service);
+  // Every page asks at once, as they do after a notification.
+  let pages = [];
+  service.subscribe({ change: () => { pages = Array.from({ length: 50 }, () => page(handler)); }, close: () => {} });
+  service.start();
+  for (const id of others) await answer(id, { headers: { 'Cache-Control': 'max-age=300' } });
+
+  const outcomes = [
+    [{ titles: ['One'], headers: { ETag: '"a"' } }, 60, { title: 'One', fetchedAt: 0, error: null }],
+    [{ status: 304 }, 60, { title: 'One', fetchedAt: 60e3, error: null }],
+    [{ status: 500 }, 15, { title: 'One', fetchedAt: 60e3, error: 'The feed answered with status 500' }],
+    [{ body: 'nonsense' }, 30, { title: 'One', fetchedAt: 60e3, error: 'The response was not a readable RSS feed' }],
+    [{ titles: ['Two'] }, 0, { title: 'Two', fetchedAt: 165e3, error: null }],
+  ];
+  for (const [reply, pause, { title, fetchedAt, error }] of outcomes) {
+    archive.reads = 0;
+    await answer('bbc', reply);
+    const received = await Promise.all(pages);
+    assert.equal(archive.reads, 1, JSON.stringify(reply));
+    for (const { status, headers, body } of received) {
+      assert.deepEqual([status, headers['Content-Type'], headers['Cache-Control']], [200, 'application/json; charset=utf-8', 'no-store']);
+      assert.equal(body.items.find((i) => i.source === 'bbc').title, title);
+      const { fetchedAt: at, error: message } = statusOf(body, 'bbc');
+      assert.deepEqual([at, message], [fetchedAt, error]);
+    }
+    assert.deepEqual(received[0].body, (await service.get()).body);
+    await wait(pause);
+  }
+});
+
+test('a prepared answer is used for five seconds at most', async (t) => {
+  const archive = stubArchive(['old']);
+  const { service, answer, wait } = setup(t, { archive });
+  const handler = newsHandler(service);
+  service.start();
+  for (const id of ids) await answer(id, { headers: { 'Cache-Control': 'max-age=300' } });
+  assert.deepEqual((await page(handler)).body.archiveItems, ['old']);
+  archive.held = ['new'];
+  await wait(4);
+  assert.deepEqual((await page(handler)).body.archiveItems, ['old']);
+  assert.equal(archive.reads, 1);
+  await wait(1);
+  assert.deepEqual((await page(handler)).body.archiveItems, ['new']);
+  assert.equal(archive.reads, 2);
+});
+
+test('an outage and an archive problem are not remembered past the next result', async (t) => {
+  const archive = stubArchive();
+  const { service, answer, wait } = setup(t, { archive });
+  const handler = newsHandler(service);
+  service.start();
+  archive.works = false;
+  for (const id of ids) await answer(id, { status: 500 });
+  const outage = await page(handler);
+  assert.deepEqual([outage.status, outage.body.items, outage.body.archiveError], [502, [], true]);
+  archive.works = true;
+  await wait(15);
+  await answer('bbc');
+  const recovered = await page(handler);
+  assert.deepEqual([recovered.status, recovered.body.items.length, recovered.body.archiveError], [200, 1, false]);
+});
+
+test('streams are limited, and the excess is told to come back later', async (t) => {
+  const { service, answer } = setup(t);
+  const handler = streamHandler(service);
+  const open = () => {
+    const response = fakeResponse();
+    handler({ method: 'GET' }, response);
+    return response;
+  };
+  service.start();
+  const streams = Array.from({ length: 64 }, open);
+  assert.ok(streams.every((s) => s.status === 200 && !s.ended));
+  const refused = open();
+  assert.deepEqual([refused.status, refused.headers, refused.text, refused.ended], [503, { 'Retry-After': '60', 'Cache-Control': 'no-store' }, '', true]);
+  refused.emit('close');
+  assert.equal(open().status, 503, 'a refusal frees no place');
+
+  await answer('bbc');
+  assert.ok(streams.every((s) => s.text.endsWith('data: change\n\n')), 'open streams are unaffected');
+  assert.equal(refused.text, '');
+  streams[0].emit('close');
+  streams[0].emit('close');
+  assert.equal(open().status, 200, 'a page that leaves makes room for one');
+  assert.equal(open().status, 503);
+  streams[1].writableLength = 1e6;
+  await answer('dw');
+  assert.equal(streams[1].destroyed, true);
+  assert.equal(open().status, 200, 'and so does a page that was dropped');
+});
