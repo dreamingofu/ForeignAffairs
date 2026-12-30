@@ -1,0 +1,104 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { groupCoverage, mergeLive, publisherCount, toStories } from '../src/lib/coverage.js';
+import { estimateLocation } from '../src/lib/estimate.js';
+import { filterEvents } from '../src/lib/events.js';
+import { safeLink } from '../src/data/sources.js';
+
+const now = Date.parse('2026-12-29T20:00:00Z');
+const HOUR = 3600e3;
+let n = 0;
+const article = (source, title, { summary = '', hoursAgo = 1, ...rest } = {}) => ({
+  id: `live-${n += 1}`, source, title, summary, link: `https://example.com/${n}`, topic: 'Society', severity: 'low', term: null,
+  place: estimateLocation(title, summary), publishedAt: hoursAgo === null ? null : now - hoursAgo * HOUR, ...rest,
+});
+const together = (a, b) => { const [x, y] = groupCoverage([a, b]); return x.group === y.group; };
+
+test('groups real headlines that describe the same event', () => {
+  assert.ok(together(
+    article('aljazeera', 'Astronauts complete spacewalk to repair ISS cooling system'),
+    article('france24', 'Two astronauts complete third spacewalk to fix broken ISS pump'),
+  ));
+  assert.ok(together(
+    article('aljazeera', 'UN Security Council members spar over US strike on Cuba, international law'),
+    article('france24', 'Cuba warns UN Security Council that US strikes threaten regional security'),
+  ));
+  assert.ok(together(
+    article('bbc', 'One dead and five injured after California Sikh temple shooting'),
+    article('dw', 'Gunman kills one at Sikh temple in California'),
+  ));
+  // A city or state matches its own country.
+  assert.ok(together(
+    article('bbc', 'Rare Amur leopard escapes from Texas zoo'),
+    article('dw', 'Amur leopard escapes from zoo in the United States'),
+  ));
+});
+
+test('keeps different stories apart, even with the same place and vocabulary', () => {
+  const pairs = [
+    ['US strike on Havana in maps and images', 'US strikes on Havana: What prompted the attack and why now?'],
+    ['Four dead in shooting at school in Texas', 'Four dead in shooting at school in Ohio'],
+    ['Gunman kills four at Sikh temple festival in Texas', 'Gunman kills four at Sikh temple festival in California'],
+    ['Floods kill 10 in Kenya as river bursts banks', 'Floods kill 10 in Nepal as river bursts banks'],
+    ['Zelenskyy warns Russia planning significant New Year’s Eve missile attack', 'Russian missile attack hits Kyiv hours before New Year ceasefire'],
+    ['Valparaiso school bus crash injures dozens of pupils in Chile', 'Concepcion school bus crash injures dozens of pupils in Chile', 'The crash in Valparaiso was on Monday', 'Police in Concepcion said so'],
+    ['UN Security Council holds emergency meeting on Cuba', 'UN Security Council holds emergency meeting on Sudan'],
+    ['Protests in Serbia after vote', 'Protests in Serbia after vote on mining law delayed by parliament in Belgrade'],
+    ['India says Bangladesh’s ousted PM Hasina wants to return voluntarily', 'Hasina\'s failed return poses a dilemma for India'],
+    ['Pope welcomes puppy to Vatican', 'Hawaii volcano breaks record'],
+  ];
+  for (const [a, b, sa = '', sb = ''] of pairs) {
+    assert.ok(!together(article('bbc', a, { summary: sa }), article('dw', b, { summary: sb })), `${a} / ${b}`);
+  }
+});
+
+test('similar headlines far apart in time, or undated, stay separate', () => {
+  const title = 'Astronauts complete spacewalk to repair ISS cooling system';
+  assert.ok(together(article('bbc', title), article('dw', title, { hoursAgo: 20 })));
+  assert.ok(!together(article('bbc', title), article('dw', title, { hoursAgo: 30 })));
+  assert.ok(!together(article('bbc', title), article('dw', title, { hoursAgo: null })));
+});
+
+test('every member must match every other, so chains do not form', () => {
+  const title = 'Astronauts complete spacewalk to repair ISS cooling system';
+  const items = groupCoverage([40, 20, 1].map((hoursAgo) => article('bbc', title, { hoursAgo })));
+  assert.equal(new Set(items.map((i) => i.group)).size, 2);
+});
+
+test('a story shows its newest article, keeps every link and counts publishers once', () => {
+  const title = 'Astronauts complete spacewalk to repair ISS cooling system';
+  const pool = groupCoverage([
+    article('bbc', title, { hoursAgo: 5, severity: 'high' }), article('dw', title, { hoursAgo: 3 }), article('dw', `${title} again`, { hoursAgo: 2 }), article('bbc', 'Pope welcomes puppy to Vatican'),
+  ]);
+  const [story, other] = toStories(pool);
+  assert.equal(story.id, pool[2].id);
+  assert.deepEqual(story.coverage.map((c) => c.link), [pool[2].link, pool[1].link, pool[0].link]);
+  assert.equal(publisherCount(story), 2);
+  assert.equal(publisherCount(other), 1);
+  // Filters pick the article shown; its companions keep their links.
+  const [high] = toStories(filterEvents(pool, { now, hours: 24, severity: 'high' }), pool);
+  assert.equal(high.id, pool[0].id);
+  assert.equal(high.coverage.length, 3);
+});
+
+test('demo stories pass through untouched', () => {
+  const demo = [{ id: 'a', publishedAt: now }, { id: 'b', publishedAt: now }];
+  assert.deepEqual(toStories(demo), demo);
+  assert.equal(publisherCount(demo[0]), 0);
+});
+
+test('a source that lost its server cache keeps its last headlines on the page, marked stale', () => {
+  const before = { items: [article('bbc', 'Old BBC'), article('dw', 'Old DW')], sources: [{ id: 'bbc', fetchedAt: 1 }, { id: 'dw', fetchedAt: 2 }] };
+  const after = mergeLive(before, { items: [article('bbc', 'New BBC')], sources: [{ id: 'bbc', fetchedAt: 9, stale: false, error: null }, { id: 'dw', fetchedAt: null, stale: false, error: 'offline' }] });
+  assert.deepEqual(after.items.map((i) => i.title), ['New BBC', 'Old DW']);
+  assert.deepEqual(after.sources[1], { id: 'dw', fetchedAt: 2, stale: true, error: 'offline' });
+  assert.ok(after.items.every((i) => i.group));
+});
+
+test('links are checked again before display, including in older bookmarks', () => {
+  assert.equal(safeLink('https://www.bbc.co.uk/news/1'), 'https://www.bbc.co.uk/news/1', 'bookmarks from before sources existed are BBC');
+  assert.equal(safeLink('https://www.dw.com/en/a', 'dw'), 'https://www.dw.com/en/a');
+  assert.equal(safeLink('javascript:alert(1)', 'dw'), null);
+  assert.equal(safeLink('https://www.dw.com/en/a', 'bbc'), null);
+  assert.equal(safeLink('https://www.dw.com/en/a', 'unknown'), null);
+});
