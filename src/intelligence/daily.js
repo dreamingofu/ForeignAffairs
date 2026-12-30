@@ -154,22 +154,23 @@ function demoDaily(items) {
 /**
  * `items` are the grouped live and archive reports, or the demo stories when `demo` is set.
  * `total`, `publishers` and `official` describe all eligible stories. `rows` holds at most five, in order of selection.
+ * `current` is the result of `buildIntelligence` for the same items and 24 hours, if the caller already has it.
  */
-export function buildDaily(items, { now = Date.now(), sources = [], demo = false } = {}) {
+export function buildDaily(items, { now = Date.now(), sources = [], demo = false, current = null } = {}) {
   const list = Array.isArray(items) ? items : [];
   if (demo) return demoDaily(list);
   const at = isTime(now) ? now : Date.now();
   const options = { now: at, hours: HOURS, sources };
-  const current = buildIntelligence(list, options);
-  if (!current.total) return { total: 0, publishers: 0, official: 0, rows: [] };
+  const screened = current ?? buildIntelligence(list, options);
+  if (!screened.total) return { total: 0, publishers: 0, official: 0, rows: [] };
 
   // buildChanges knows the topic of each story and which reports belong to one situation.
-  const entries = buildChanges(list, { ...options, current }).entries
+  const entries = buildChanges(list, { ...options, current: screened }).entries
     .map((entry) => ({ ...entry, setting: settingOf(entry), score: scoreOf(entry, at) }));
   const rows = shortlist(entries, (a, b) => b.row.at - a.row.at || a.row.story.id.localeCompare(b.row.story.id)).map((entry) => {
     const { row, lane } = entry;
     const evidence = assessEvidence(row.story);
     return { story: row.story, at: row.at, lane, place: row.place, reason: row.reason, point: pointFor(entry, evidence), evidence };
   });
-  return { total: current.total, publishers: current.publishers, official: current.official, rows };
+  return { total: screened.total, publishers: screened.publishers, official: screened.official, rows };
 }

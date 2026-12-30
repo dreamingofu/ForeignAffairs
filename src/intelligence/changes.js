@@ -31,6 +31,8 @@ const TOPICS = [
   [/./, 'Diplomacy', 'diplomacy'],
 ];
 const topicOf = (reason) => TOPICS.find(([pattern]) => pattern.test(reason)).slice(1);
+/** The subject shown for a reason, such as "Strikes". */
+export const topicName = (reason) => topicOf(reason)[0];
 
 const isTime = (value) => typeof value === 'number' && Number.isFinite(value);
 /** A live report with an exact publication time up to now. */

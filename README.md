@@ -146,6 +146,16 @@ The daily briefing on the Briefings page picks at most five Live stories publish
 
 In Demo, the briefing shows invented examples, labelled as such, with no source counts.
 
+### Past dates and comparison
+
+`src/intelligence/history.js` rebuilds the briefing of any of the last seven completed dates and sets it beside another one. A date here runs from midnight to midnight UTC, unlike the rolling briefing above. Today is not included, because it is not over.
+
+- **Rebuilt, not saved.** Meridian keeps no copy of earlier briefings. It applies today's selection rules to the headlines it [still has](docs/archive.md), using only those published on that date. The result can differ from what the page showed then, and a publisher may have changed a headline since.
+- **Counting.** Each report counts on the date it was published. A story that runs past midnight can appear on both dates, each time with that date's reports only. Subjects, such as Strikes, Sanctions or Talks, count every matching story, not only the five shown.
+- **Zero or unavailable.** Zero means that reports from that date are kept and none matched. If none is kept, the numbers are unavailable, which does not show that nothing happened.
+- **Partial dates.** A date is marked partial when the archive cannot be read or starts too late, a source has not been read since the date ended, or no report was first seen for more than six hours. Its stories stay readable. The oldest date is always partial, because reports are deleted after seven days.
+- **Comparison.** The two dates count as comparable only if neither is partial and the latest update worked. Even then, short gaps can go unnoticed. More or fewer reports do not show that events increased or decreased.
+
 ## Country Intelligence
 
 `countries.html`, linked as Countries, has a searchable page for each country with history, ties, money and security. Some countries, such as Cuba and Iran, have researched, sourced timelines. The other pages use archived CIA World Factbook text. Details: [docs/country-intelligence.md](docs/country-intelligence.md).
@@ -172,7 +182,7 @@ uv run --with numpy --with pillow --with scipy scripts/bake_maps.py hormuz   # o
 - `src/main.js`: state, routes and page rendering
 - `src/map.js`: Leaflet map, layers, pins and guided tours
 - `src/context`: background for live guides, section bar and archive handling
-- `src/intelligence`: lanes, what changed, the daily briefing, source assessments and the last visit
+- `src/intelligence`: lanes, what changed, the daily briefing, past dates, source assessments and the last visit
 - `src/countries`: Country Intelligence pages and researched histories
 - `src/lib`: tested logic (filters, estimates, coverage grouping, geometry, escaping)
 - `src/data`: stories, glossary, place list, news sources
