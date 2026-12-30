@@ -15,7 +15,7 @@ Unknown partners and types are ignored. An unknown country is named on the start
 
 ## Build
 
-`npm run dev` serves the page as it is. A production build needs `relationships.html` added to `input` in `vite.config.js`. The page reads nothing from the news server.
+`npm run dev` serves the page as it is. The integrated `vite.config.js` already adds `relationships.html` to a production build whenever the file exists, so nothing more is needed there. The older config on the standalone `map-atlas` branch lists only `index.html` and `countries.html`. To build this page from that branch, use the integrated config. The page reads nothing from the news server.
 
 ## Files
 
