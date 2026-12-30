@@ -1,0 +1,108 @@
+name: Windows release smoke test
+run-name: Test Windows release ${{ inputs.tag }}
+
+# Started by hand. Downloads the published ZIP of this repository, checks its hash, and only then runs it.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, v0.2.0 or later
+        required: true
+        type: string
+      sha256:
+        description: Expected SHA-256 of Meridian-Windows-x64.zip, 64 hexadecimal digits
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      ASSET: Meridian-Windows-x64.zip
+      SITE: http://127.0.0.1:4174
+    steps:
+      - name: Check the inputs, download the ZIP and verify its hash
+        env:
+          TAG: ${{ inputs.tag }}
+          SHA256: ${{ inputs.sha256 }}
+          GH_TOKEN: ${{ github.token }} # Read-only, and only for this step, which runs nothing from the ZIP.
+        run: |
+          if ($env:TAG -notmatch '\Av(\d{1,5}\.\d{1,5}\.\d{1,5})\z') { throw 'The tag must look like v0.2.0.' }
+          if ([version]$Matches[1] -lt [version]'0.2.0') { throw 'The tag must be v0.2.0 or later.' }
+          if ($env:SHA256 -notmatch '\A[0-9a-fA-F]{64}\z') { throw 'The SHA-256 must be 64 hexadecimal digits.' }
+          gh release download $env:TAG --repo $env:GITHUB_REPOSITORY --pattern $env:ASSET --dir $env:RUNNER_TEMP
+          if ($LASTEXITCODE -ne 0) { throw 'The download failed.' }
+          $actual = (Get-FileHash -Algorithm SHA256 (Join-Path $env:RUNNER_TEMP $env:ASSET)).Hash
+          if ($actual -ne $env:SHA256) { throw "The hash does not match. The file has $actual" }
+
+      - name: Extract into a folder with spaces and check the bundled Node
+        run: |
+          $folder = Join-Path $env:RUNNER_TEMP 'Meridian smoke test'
+          Expand-Archive (Join-Path $env:RUNNER_TEMP $env:ASSET) $folder
+          $launchers = @(Get-ChildItem $folder -Recurse -Filter 'Start Meridian.cmd')
+          if ($launchers.Count -ne 1) { throw "Expected one launcher, found $($launchers.Count)." }
+          $release = $launchers[0].DirectoryName
+          foreach ($file in 'node.exe', 'node-LICENSE.txt', 'NOTICES.txt', 'licenses\leaflet.txt') {
+            if (-not (Test-Path -LiteralPath (Join-Path $release $file))) { throw "$file is missing." }
+          }
+          $signature = Get-AuthenticodeSignature -LiteralPath (Join-Path $release 'node.exe')
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'OpenJS Foundation') {
+            throw "node.exe is not signed by the OpenJS Foundation: $($signature.Status) $($signature.SignerCertificate.Subject)"
+          }
+          "RELEASE=$release" >> $env:GITHUB_ENV
+
+      - name: Start it like a double-click and check the site
+        run: |
+          $node = Join-Path $env:RELEASE 'node.exe'
+          $out = Join-Path $env:RUNNER_TEMP 'out.log'
+          $err = Join-Path $env:RUNNER_TEMP 'err.log'
+          $none = New-Item (Join-Path $env:RUNNER_TEMP 'empty.txt') # So that "pause" does not wait for a key.
+
+          function Wait-For($what, $seconds, $check) {
+            $end = (Get-Date).AddSeconds($seconds)
+            while ((Get-Date) -lt $end) {
+              try { if (& $check) { Write-Host "OK: $what"; return } } catch { Write-Host "Not yet: $what ($_)" }
+              Start-Sleep 2
+            }
+            throw "Failed: $what"
+          }
+          function Get-Page($path) { Invoke-WebRequest "$env:SITE$path" -TimeoutSec 5 }
+
+          try {
+            $command = '/d /s /c ""{0}""' -f (Join-Path $env:RELEASE 'Start Meridian.cmd')
+            Start-Process cmd.exe $command -RedirectStandardInput $none -RedirectStandardOutput $out -RedirectStandardError $err
+            Wait-For 'health' 60 { (Get-Page '/healthz').StatusCode -eq 200 }
+
+            $listeners = @(Get-NetTCPConnection -State Listen -LocalPort 4174)
+            if ($listeners.Count -ne 1 -or $listeners[0].LocalAddress -ne '127.0.0.1') { throw 'It does not listen on 127.0.0.1 alone.' }
+            if ((Get-Process -Id $listeners[0].OwningProcess).Path -ne $node) { throw 'The server does not run with the bundled node.exe.' }
+
+            $page = (Get-Page '/').Content
+            if ($page -notmatch 'src="(/assets/[^"]+\.js)"') { throw 'The home page has no script.' }
+            foreach ($path in $Matches[1], '/countries.html', '/relationships.html', '/maps/world.webp') {
+              if ((Get-Page $path).RawContentLength -eq 0) { throw "$path is empty." }
+            }
+            Write-Host 'OK: static site'
+
+            Wait-For 'collector with at least one feed and a working archive' 90 {
+              $status = (Get-Page '/api/news/status').Content | ConvertFrom-Json
+              $loaded = @($status.sources | Where-Object { $null -ne $_.lastSuccessAt })
+              $status.collector.state -eq 'running' -and $loaded.Count -gt 0 -and $status.archive.enabled -and -not $status.archive.degraded
+            }
+            if (-not (Test-Path (Join-Path $env:USERPROFILE 'meridian\data\news.sqlite'))) { throw 'The archive is not in the user folder.' }
+
+            $PSNativeCommandUseErrorActionPreference = $false # The next exit code is meant to be 2.
+            $second = & $node (Join-Path $env:RELEASE 'scripts\desktop\start.js') 2>&1 | Out-String
+            if ($LASTEXITCODE -ne 2 -or $second -notmatch 'already running') { throw "A second start was not refused: $second" }
+            Write-Host 'OK: a second start is refused'
+          } finally {
+            Get-Content $out, $err -ErrorAction SilentlyContinue
+          }
+          exit 0 # The refused second start left its own exit code. The runner ends what still runs.
