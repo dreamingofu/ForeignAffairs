@@ -1,0 +1,521 @@
+import '@fontsource-variable/source-serif-4/opsz.css';
+import '@fontsource-variable/source-serif-4/opsz-italic.css';
+import '@fontsource-variable/noto-serif';
+import '@fontsource-variable/noto-serif/wght-italic.css';
+import '@fontsource-variable/noto-sans';
+import 'leaflet/dist/leaflet.css';
+import './styles.css';
+import { demoEvents } from './data/demo.js';
+import { glossary } from './data/glossary.js';
+import { icons } from './icons.js';
+import { clock, filterEvents, timeAgo, timelineLabel, timelineTicks, withLeadFirst } from './lib/events.js';
+import { html, raw } from './lib/html.js';
+import { createMap, insetMarkup } from './map.js';
+
+const $ = (selector) => document.querySelector(selector);
+const REFRESH = 5 * 60e3;
+const HOUR = 3600e3;
+const WINDOWS = [[6, '6 hours'], [24, '24 hours'], [72, '3 days'], [168, '7 days']];
+const SEVERITY = { high: 'High', medium: 'Medium', low: 'Low' };
+
+const store = {
+  read(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } },
+  write(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Private browsing: saving lasts for this visit only. */ } },
+};
+
+const state = {
+  mode: store.read('meridian-mode', 'demo') === 'live' ? 'live' : 'demo',
+  hours: 24, topic: '', severity: '', query: '', position: 1, playing: false, tour: -1, satellite: false,
+  saved: store.read('meridian-saved', []),
+  live: { items: [], fetchedAt: null, checkedAt: null, stale: false, error: null, loading: false },
+};
+
+const allEvents = () => (state.mode === 'live' ? state.live.items : demoEvents);
+const savedCopy = (id) => state.saved.find((e) => e.id === id);
+const findEvent = (id) => demoEvents.find((e) => e.id === id) ?? state.live.items.find((e) => e.id === id) ?? savedCopy(id);
+const isLive = (e) => e.id.startsWith('live-');
+const route = () => {
+  const [name = '', id = ''] = location.hash.replace(/^#\/?/, '').split('/');
+  return { name: ['story', 'briefings', 'learn', 'glossary', 'saved'].includes(name) ? name : 'map', id };
+};
+const announce = (text) => { $('#announcer').textContent = text; };
+
+const map = createMap($('#stage'), {
+  onOpen: (id) => { location.hash = `#/story/${id}`; },
+  onTilesFailed: () => {
+    const notice = $('#tile-notice');
+    if (notice) notice.hidden = false;
+  },
+});
+
+/* ---------- Shared pieces ---------- */
+
+const time = (e) => html`<time data-time="${e.publishedAt ?? ''}" ${e.publishedAt ? raw(`datetime="${new Date(e.publishedAt).toISOString()}"`) : ''}>${timeAgo(e.publishedAt, Date.now())}</time>`;
+const severityDot = (e) => html`<i class="dot ${e.severity}"></i>`;
+const placeNote = (e) => (e.place ? `Near ${e.place.name} (estimated)` : 'No location estimate');
+
+function saveButton(e) {
+  const saved = Boolean(savedCopy(e.id));
+  return html`<button class="save" data-action="save" data-id="${e.id}" aria-pressed="${String(saved)}" aria-label="${saved ? 'Remove from saved' : 'Save story'}" title="${saved ? 'Remove from saved' : 'Save story'}">${saved ? icons.bookmarked : icons.bookmark}</button>`;
+}
+
+/* ---------- Header ---------- */
+
+/** The source of what is on screen. Learn and Saved belong to neither source. */
+function shownSource() {
+  const { name, id } = route();
+  if (name === 'story') return id.startsWith('live-') ? 'live' : 'demo';
+  return name === 'map' || name === 'briefings' ? state.mode : null;
+}
+
+function renderHeader() {
+  const { name } = route();
+  const link = (href, label, current) => html`<a href="${href}" ${current ? raw('aria-current="page"') : ''}>${label}</a>`;
+  const guide = name === 'story';
+  const source = shownSource();
+  $('#header').innerHTML = html`
+    <a class="brand" href="#/" aria-label="Meridian, world map">${icons.globe}<span>Meridian</span></a>
+    <div class="modes" role="group" aria-label="News source">
+      <button data-action="mode" data-mode="demo" aria-pressed="${String(source === 'demo')}">Demo</button>
+      <button data-action="mode" data-mode="live" aria-pressed="${String(source === 'live')}">Live</button>
+    </div>
+    <nav aria-label="Main">
+      ${guide ? html`
+        <details class="menu"><summary>Explore ${icons.down}</summary>
+          <div>${link('#/', 'World map')}${link('#/briefings', 'Briefings')}${link('#/saved', 'Saved stories')}</div>
+        </details>
+        ${link('#/learn', 'Field guides')}${link('#/glossary', 'Glossary')}`
+      : html`${link('#/', 'World map', name === 'map')}${link('#/briefings', 'Briefings', name === 'briefings')}${link('#/learn', 'Learn', name === 'learn' || name === 'glossary')}`}
+    </nav>
+    <div class="search" role="search">
+      ${icons.search}
+      <input id="search" type="search" autocomplete="off" value="${state.query}" aria-label="Search stories, places and terms"
+        placeholder="${innerWidth <= 860 ? 'Search' : guide ? 'Search Meridian' : 'Search the world, topics, or places'}" />
+      <div class="results" id="results" hidden></div>
+    </div>
+    <a class="saved-link" href="#/saved" aria-label="Saved stories" title="Saved stories" ${name === 'saved' ? raw('aria-current="page"') : ''}>${icons.bookmark}</a>`;
+}
+
+function renderResults() {
+  const box = $('#results');
+  const query = state.query.trim().toLowerCase();
+  box.hidden = !query;
+  if (!query) return;
+  const stories = filterEvents(allEvents(), { now: Date.now(), hours: 1e6, query }).slice(0, 6);
+  const terms = Object.entries(glossary).filter(([, t]) => `${t.term} ${t.definition}`.toLowerCase().includes(query)).slice(0, 4);
+  box.innerHTML = html`
+    ${stories.length > 0 && html`<h2>Stories</h2>${stories.map((e) => html`<a href="#/story/${e.id}">${severityDot(e)}<span>${e.title}<small>${e.place?.name ?? 'No location estimate'}</small></span></a>`)}`}
+    ${terms.length > 0 && html`<h2>Glossary</h2>${terms.map(([id, t]) => html`<a href="#/glossary/${id}"><span>${t.term}<small>${t.definition}</small></span></a>`)}`}
+    ${!stories.length && !terms.length && html`<p>No stories or terms match “${state.query.trim()}”.</p>`}`;
+}
+
+/* ---------- World view ---------- */
+
+function visibleEvents() {
+  const now = Date.now();
+  return withLeadFirst(filterEvents(allEvents(), {
+    now, hours: state.hours, asOf: state.position >= 1 ? now : now - state.hours * HOUR * (1 - state.position),
+    topic: state.topic, severity: state.severity, query: state.query,
+  }));
+}
+
+const options = (list, current) => list.map(([value, label]) => html`<option value="${value}" ${String(value) === String(current) ? raw('selected') : ''}>${label}</option>`);
+
+function renderWorldControls() {
+  const topics = [...new Set([...allEvents().map((e) => e.topic), state.topic].filter(Boolean))].sort();
+  const windowName = WINDOWS.find(([h]) => h === state.hours)[1];
+  const ticks = timelineTicks(Date.now(), state.hours);
+  $('#controls').innerHTML = html`
+    <div class="filters">
+      <select data-filter="hours" aria-label="Time window">${options(WINDOWS, state.hours)}</select>
+      <select data-filter="topic" aria-label="Topic">${options([['', 'All topics'], ...topics.map((t) => [t, t])], state.topic)}</select>
+      <select data-filter="severity" aria-label="Severity">${options([['', 'Severity'], ...Object.entries(SEVERITY)], state.severity)}</select>
+    </div>
+    <div class="zoom"><button data-action="zoom-in" aria-label="Zoom in">+</button><button data-action="zoom-out" aria-label="Zoom out">−</button></div>
+    <p class="notice" id="tile-notice" hidden>Detailed map tiles are unavailable. Showing the bundled map.</p>
+    <div class="timeline">
+      <button class="play" data-action="play"></button>
+      <strong>Last ${windowName}</strong>
+      <div class="track">
+        <input id="position" type="range" min="0" max="1" step="0.005" value="${state.position}" aria-label="Show the map as of" />
+        <ol aria-hidden="true">${ticks.map((t) => html`<li><i></i><span>${t}</span></li>`)}</ol>
+      </div>
+    </div>`;
+  updateTimeline();
+}
+
+function updateTimeline() {
+  const input = $('#position');
+  if (!input) return;
+  const at = Date.now() - state.hours * HOUR * (1 - state.position);
+  input.value = state.position;
+  input.style.setProperty('--at', state.position);
+  input.setAttribute('aria-valuetext', state.position >= 1 ? 'Now' : timelineLabel(at, state.hours));
+  document.querySelectorAll('.track li').forEach((li, i) => li.classList.toggle('past', i / 8 <= state.position + 0.001));
+  const play = $('.play');
+  play.innerHTML = state.playing ? icons.pause : icons.play;
+  play.setAttribute('aria-label', state.playing ? 'Pause timeline' : 'Play timeline');
+}
+
+function liveStatus() {
+  const { live } = state;
+  const updated = live.fetchedAt && `Updated ${clock(live.fetchedAt)}`;
+  let message;
+  if (live.loading && !live.fetchedAt) message = 'Loading BBC World headlines…';
+  else if (live.error && live.fetchedAt) message = `Could not refresh. Showing headlines from ${timelineLabel(live.fetchedAt, 48)}.`;
+  else if (live.error) message = 'Live headlines are unavailable. Check your connection, then refresh.';
+  else if (updated) message = `${updated}. Checks every 5 minutes.`;
+  return html`<div class="source ${live.error ? 'problem' : ''}">
+    <p>${message} <button data-action="refresh" ${live.loading ? raw('disabled') : ''}>${live.loading ? 'Refreshing…' : 'Refresh'}</button></p>
+    <p class="fine">Headlines from <a href="https://www.bbc.co.uk/news/world" target="_blank" rel="noopener">BBC News</a>. Places and severity are keyword estimates by Meridian, not BBC ratings.</p>
+  </div>`;
+}
+
+function storyRow(e) {
+  return html`<article class="row">
+    <h3>${severityDot(e)}<a href="#/story/${e.id}">${e.title}</a> <span class="meta">· ${time(e)}</span></h3>
+    <p>${e.summary}</p>
+    ${isLive(e) && html`<p class="fine">${SEVERITY[e.severity]} severity (estimated) · ${placeNote(e)}</p>`}
+  </article>`;
+}
+
+function renderUpdates(events) {
+  const live = state.mode === 'live';
+  const [lead, ...rest] = events;
+  const term = lead && glossary[lead.term];
+  const total = allEvents().length;
+  $('#updates').innerHTML = html`
+    <div class="updates-head"><h1>${live ? 'Live updates' : 'Latest updates'}</h1>${!live && html`<span class="tag">Illustrative stories</span>`}</div>
+    ${live && liveStatus()}
+    ${lead ? html`
+      <article class="lead-story">
+        <p class="severity">${severityDot(lead)}<strong>${SEVERITY[lead.severity]}${live && ' (estimated)'}</strong> <span class="meta">· ${time(lead)}</span></p>
+        ${lead.image && html`<a class="crop" href="#/story/${lead.id}" tabindex="-1" aria-hidden="true"><img class="${lead.photo ? '' : 'relief'}" src="${lead.photo ?? lead.image}" alt="" /></a>`}
+        <h2><a href="#/story/${lead.id}">${lead.title}</a></h2>
+        <p>${lead.summary}</p>
+        ${live && html`<p class="fine">${placeNote(lead)}</p>`}
+        ${term && html`<a class="term-card" href="#/story/${lead.id}">${icons.book}<span><strong>What’s ${/^(sanctions|war|international|food|collective|humanitarian|inflation|loss|El)/i.test(term.term) ? '' : /^[aeiou]/i.test(term.term) ? 'an ' : 'a '}${term.term === 'El Niño' ? term.term : term.term[0].toLowerCase() + term.term.slice(1)}?</strong>${term.definition}</span></a>`}
+      </article>
+      ${rest.map(storyRow)}`
+    : total > 0 ? html`<div class="empty"><p>No stories match this view.</p><button data-action="reset">Clear filters</button></div>`
+    : !live && html`<p>No stories yet.</p>`}`;
+}
+
+function updateWorld() {
+  const events = visibleEvents();
+  renderUpdates(events);
+  map.setEvents(events, state.mode === 'demo' ? events[0] : null);
+  return events;
+}
+
+/* ---------- Field guide ---------- */
+
+function renderGuide(e) {
+  const live = isLive(e);
+  const term = glossary[e.term];
+  const at = demoEvents.indexOf(e);
+  const neighbour = (step) => demoEvents[(at + step + demoEvents.length) % demoEvents.length].id;
+  const pad = (n) => String(n).padStart(2, '0');
+  $('#guide').innerHTML = html`
+    <div class="guide-scroll" tabindex="0" role="group" aria-label="Guide text">
+      <div class="guide-top"><a class="back" href="#/">${icons.left} World view</a>${saveButton(e)}</div>
+      <p class="kicker">${live ? 'BBC News' : 'Field guide'} <span>${live ? time(e) : `${pad(e.number)} / ${pad(demoEvents.length)}`}</span>${!live && html`<em class="tag">Illustrative story</em>`}</p>
+      <h1 tabindex="-1" class="${e.title.length > 46 ? 'long' : ''}">${e.title}</h1>
+      <p class="body">${e.body ?? e.summary}</p>
+      ${live && html`<p class="fine">${SEVERITY[e.severity]} severity, estimated ${e.severityMatch ? `from the word “${e.severityMatch}”` : 'because no alert words were found'}. ${e.place ? `Location estimated from ${e.place.basis === 'nationality' ? 'a nationality in the text' : `the ${e.place.basis}`}: ${e.place.name}.` : 'No location could be estimated.'}</p>`}
+      <hr />
+      ${term ? html`
+        <h2 class="label-heading">Key term</h2>
+        <p class="term"><a href="#/glossary/${e.term}">${term.term}</a></p>
+        <p>${term.definition}</p>
+        <h2 class="label-heading">Why it matters</h2>
+        <p>${e.why ?? term.why}</p>
+        ${live && html`<p class="fine">Term and background by Meridian, not the BBC.</p>`}`
+      : html`<h2 class="label-heading">Key term</h2><p>No glossary term matches this headline. <a href="#/glossary">Browse the glossary</a>.</p>`}
+    </div>
+    <div class="guide-actions">
+      ${live ? html`<a class="primary" href="${e.link}" target="_blank" rel="noopener">Read at BBC News ${icons.right}</a>`
+      : html`<button class="primary" data-action="tour">${e.route ? 'Follow the route' : 'Tour the map'} ${icons.right}</button>
+        <a class="step" href="#/story/${neighbour(-1)}" aria-label="Previous field guide">${icons.left}</a>
+        <a class="step" href="#/story/${neighbour(1)}" aria-label="Next field guide">${icons.right}</a>`}
+    </div>`;
+  $('#controls').innerHTML = html`
+    <button class="compass" data-action="recentre" aria-label="Return to the starting view" title="Return to the starting view">${icons.compass}</button>
+    <div class="zoom round"><button data-action="zoom-in" aria-label="Zoom in">+</button><button data-action="zoom-out" aria-label="Zoom out">−</button></div>
+    ${!live && html`<button class="layer" data-action="satellite" aria-pressed="false">Satellite</button>`}
+    <p class="notice" id="tile-notice" hidden>Satellite tiles are unavailable. Showing the bundled map.</p>
+    <a class="inset" href="#/" aria-label="Return to the world view">${raw(insetMarkup)}</a>
+    <div class="scale" aria-hidden="true">${[0, 0.25, 0.5, 1].map((p) => html`<span data-part="${p}" style="left:${p * 100}%"></span>`)}</div>
+    <div class="tour" id="tour" hidden></div>`;
+  map.refreshFurniture();
+}
+
+function showTour(step) {
+  const e = findEvent(route().id);
+  const box = $('#tour');
+  if (!box || !e?.stops) return;
+  state.tour = step;
+  box.hidden = step < 0;
+  document.body.classList.toggle('touring', step >= 0);
+  if (step < 0) return map.endTour();
+  const stop = e.stops[step];
+  scrollTo(0, 0);
+  box.innerHTML = html`
+    <button class="close" data-action="tour-end" aria-label="End tour">${icons.close}</button>
+    <p class="kicker">Stop ${step + 1} of ${e.stops.length}</p>
+    <h2 tabindex="-1">${stop.title}</h2><p>${stop.text}</p>
+    <div>
+      <button data-action="tour-back" ${step === 0 ? raw('disabled') : ''}>Back</button>
+      ${step < e.stops.length - 1 ? html`<button class="primary" data-action="tour-next">Next stop</button>` : html`<button class="primary" data-action="tour-end">Finish</button>`}
+    </div>`;
+  map.showStop(e, stop);
+  box.querySelector('h2').focus({ preventScroll: true });
+}
+
+/* ---------- Pages ---------- */
+
+function renderBriefings(saved) {
+  const events = saved ? state.saved : withLeadFirst(allEvents());
+  const live = state.mode === 'live';
+  $('#page').innerHTML = html`
+    <h1 tabindex="-1">${saved ? 'Saved stories' : 'Briefings'}</h1>
+    <p class="intro">${saved ? 'Stories you saved on this device.' : live ? 'Every headline in the current BBC World feed.' : 'Illustrative stories, each paired with a field guide.'}</p>
+    ${!saved && live && liveStatus()}
+    ${events.length ? html`<div class="briefings">${events.map((e) => html`<article>
+      <p class="severity">${severityDot(e)}<strong>${e.topic}</strong> <span class="meta">· ${isLive(e) ? 'BBC News' : 'Illustrative'} · ${time(e)}</span>${saveButton(e)}</p>
+      <h2><a href="#/story/${e.id}">${e.title}</a></h2><p>${e.summary}</p>
+      ${isLive(e) && html`<p class="fine">${SEVERITY[e.severity]} severity (estimated) · ${placeNote(e)}</p>`}
+      ${glossary[e.term] && html`<p class="fine">Key term: <a href="#/glossary/${e.term}">${glossary[e.term].term}</a></p>`}
+    </article>`)}</div>`
+    : saved ? html`<p>Nothing saved yet. Open a story and choose the bookmark to keep it here.</p>` : ''}`;
+}
+
+function renderLearn(openTerm) {
+  $('#page').innerHTML = html`
+    <h1 tabindex="-1">Learn</h1>
+    <p class="intro">Each field guide explains one idea through a place on the map.</p>
+    <h2 class="section">Field guides</h2>
+    <p class="intro"><span class="tag">Illustrative stories</span> These events are invented to explain an idea. They are not live news.</p>
+    <div class="cards">${demoEvents.map((e) => html`<a class="card" href="#/story/${e.id}">
+      <span class="crop"><img class="${e.photo ? '' : 'relief'}" src="${e.photo ?? e.image}" alt="" loading="lazy" /></span><strong>${glossary[e.term].term}</strong><span>${e.title}</span></a>`)}</div>
+    <h2 class="section" id="glossary-heading" tabindex="-1">Glossary</h2>
+    <dl class="glossary">${Object.entries(glossary).sort(([, a], [, b]) => a.term.localeCompare(b.term)).map(([id, t]) => {
+      const guide = demoEvents.find((e) => e.term === id);
+      return html`<div id="term-${id}" tabindex="-1" class="${id === openTerm ? 'current' : ''}"><dt>${t.term}</dt><dd>${t.definition}</dd><dd class="why">${t.why}</dd>
+        ${guide && html`<dd><a href="#/story/${guide.id}">See it on the map: ${guide.place.name}</a></dd>`}</div>`;
+    })}</dl>`;
+}
+
+/* ---------- Routing ---------- */
+
+let shown = null;
+
+function render() {
+  const { name, id } = route();
+  let event = name === 'story' ? findEvent(id) : null;
+  const waiting = name === 'story' && !event && id.startsWith('live-') && !state.live.checkedAt;
+  if (name === 'story' && !event && !waiting) { location.replace('#/'); announce('That story is no longer in the feed.'); return; }
+  const view = name === 'story' ? 'guide' : name === 'map' ? 'world' : 'pages';
+  const first = shown === null;
+  stopPlaying();
+  state.tour = -1;
+  document.body.className = view;
+  renderHeader();
+  if (waiting) { $('#guide').innerHTML = html`<div class="guide-scroll"><p>Loading this story…</p></div>`; return; }
+  document.title = event ? `${event.title} | Meridian` : 'Meridian';
+  if (!first) scrollTo(0, 0); // Phones scroll the page; the map is at its top.
+  let focus = null;
+  if (view === 'world') {
+    renderWorldControls();
+    if (shown !== 'world') map.showWorld();
+    updateWorld();
+    focus = $('#content');
+  } else if (view === 'guide') {
+    renderGuide(event);
+    const region = event.region ?? (event.place ? { focus: [event.place.lat, event.place.lng], zoom: 5.4 } : { focus: [20, 15], zoom: 2.4 });
+    map.showGuide({ ...event, region });
+    focus = $('#guide h1');
+  } else {
+    if (name === 'briefings' || name === 'saved') renderBriefings(name === 'saved');
+    else renderLearn(id);
+    const target = name === 'glossary' && ($(`#term-${CSS.escape(id || '-')}`) ?? $('#glossary-heading'));
+    $('#page').scrollTop = 0;
+    target?.scrollIntoView?.({ block: 'center' });
+    focus = target || $('#page h1');
+  }
+  if (!first) focus?.focus({ preventScroll: true });
+  shown = view;
+}
+
+/* ---------- Live news ---------- */
+
+async function refreshLive() {
+  const { live } = state;
+  if (live.loading) return;
+  live.loading = true;
+  showLiveChange();
+  try {
+    const response = await fetch('/api/news');
+    const data = await response.json();
+    live.error = data.error;
+    if (data.fetchedAt) Object.assign(live, { items: data.items, fetchedAt: data.fetchedAt });
+  } catch {
+    live.error = 'The local Meridian server did not answer.';
+  }
+  live.loading = false;
+  live.checkedAt = Date.now();
+  if (route().name === 'story' && !$('#guide h1')) render();
+  showLiveChange();
+}
+
+/** Redraws only what live data affects, so an open guide or filter menu is left alone. */
+function showLiveChange() {
+  if (state.mode !== 'live') return;
+  const { name } = route();
+  if (name === 'briefings') renderBriefings(false);
+  if (name !== 'map') return;
+  const scroll = $('#updates').scrollTop;
+  if (!$('#controls').contains(document.activeElement)) renderWorldControls();
+  updateWorld();
+  $('#updates').scrollTop = scroll;
+}
+
+function setMode(mode) {
+  if (mode === shownSource()) return;
+  Object.assign(state, { mode, topic: '', severity: '', position: 1 });
+  store.write('meridian-mode', mode);
+  if (mode === 'live') refreshLive();
+  if (['map', 'briefings'].includes(route().name)) render();
+  else location.hash = '#/';
+  $(`[data-mode="${mode}"]`)?.focus();
+  announce(mode === 'live' ? 'Showing live BBC headlines' : 'Showing illustrative demo stories');
+}
+
+/* ---------- Timeline playback ---------- */
+
+let playTimer = 0;
+function stopPlaying() {
+  clearInterval(playTimer);
+  state.playing = false;
+}
+function togglePlay() {
+  if (state.playing) stopPlaying();
+  else {
+    state.playing = true;
+    if (state.position >= 1) state.position = 0;
+    playTimer = setInterval(() => {
+      state.position = Math.min(1, state.position + 0.01);
+      if (state.position >= 1) stopPlaying();
+      updateTimeline();
+      updateWorld();
+    }, 120);
+  }
+  updateTimeline();
+  updateWorld();
+}
+
+/* ---------- Input ---------- */
+
+function toggleSaved(id) {
+  const event = findEvent(id);
+  state.saved = savedCopy(id) ? state.saved.filter((e) => e.id !== id) : [...state.saved, event];
+  store.write('meridian-saved', state.saved);
+  announce(savedCopy(id) ? 'Story saved' : 'Story removed from saved');
+  if (route().name === 'saved') renderBriefings(true);
+  else document.querySelectorAll(`[data-action="save"][data-id="${id}"]`).forEach((b) => { b.outerHTML = saveButton(event); });
+  $(`[data-action="save"][data-id="${id}"]`)?.focus();
+}
+
+const actions = {
+  mode: (el) => setMode(el.dataset.mode),
+  save: (el) => toggleSaved(el.dataset.id),
+  play: togglePlay,
+  refresh: refreshLive,
+  reset() {
+    Object.assign(state, { topic: '', severity: '', query: '', position: 1, hours: 24 });
+    render();
+  },
+  'zoom-in': map.zoomIn,
+  'zoom-out': map.zoomOut,
+  recentre: () => (state.tour >= 0 ? showTour(-1) : map.resetGuide()),
+  satellite(el) {
+    const on = el.getAttribute('aria-pressed') !== 'true';
+    el.setAttribute('aria-pressed', String(on));
+    map.setView(on ? 'satellite' : 'relief');
+  },
+  tour: () => showTour(0),
+  'tour-next': () => showTour(state.tour + 1),
+  'tour-back': () => showTour(state.tour - 1),
+  'tour-end'() { showTour(-1); $('[data-action="tour"]')?.focus(); },
+};
+
+document.addEventListener('click', (event) => {
+  const el = event.target.closest('[data-action]');
+  if (el) actions[el.dataset.action](el);
+  if (!event.target.closest('.search')) $('#results').hidden = true;
+  const menu = $('.menu[open]');
+  if (menu && !event.target.closest('.menu')) menu.open = false;
+  if (event.target.closest('#results a')) { state.query = ''; $('#search').value = ''; $('#results').hidden = true; }
+});
+
+document.addEventListener('change', (event) => {
+  const { filter } = event.target.dataset;
+  if (!filter) return;
+  state[filter] = filter === 'hours' ? Number(event.target.value) : event.target.value;
+  stopPlaying();
+  if (filter === 'hours') { state.position = 1; renderWorldControls(); $('[data-filter="hours"]').focus(); }
+  updateTimeline();
+  const count = updateWorld().length;
+  announce(`${count} ${count === 1 ? 'story' : 'stories'} shown`);
+});
+
+document.addEventListener('input', (event) => {
+  if (event.target.id === 'position') {
+    stopPlaying();
+    state.position = Number(event.target.value);
+    updateTimeline();
+    updateWorld();
+  }
+  if (event.target.id === 'search') {
+    state.query = event.target.value;
+    renderResults();
+    if (route().name === 'map') updateWorld();
+  }
+});
+
+document.addEventListener('focusin', (event) => { if (event.target.id === 'search') renderResults(); });
+
+document.addEventListener('keydown', (event) => {
+  const inSearch = event.target.closest?.('.search');
+  if (event.key === 'Escape') {
+    if (inSearch) { $('#results').hidden = true; $('#search').focus(); }
+    else if ($('.menu[open]')) { $('.menu').open = false; $('.menu summary').focus(); }
+    else if (state.tour >= 0) actions['tour-end']();
+  }
+  if (inSearch && ['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) {
+    const links = [...document.querySelectorAll('#results a')];
+    if (event.key === 'Enter') { if (event.target.id === 'search') links[0]?.click(); return; }
+    event.preventDefault();
+    const next = links.indexOf(document.activeElement) + (event.key === 'ArrowDown' ? 1 : -1);
+    (links[next] ?? $('#search')).focus();
+  }
+});
+
+let resizeTimer = 0;
+addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => { if (shown !== 'pages') map.resize(); }, 150);
+});
+addEventListener('hashchange', render);
+
+setInterval(() => {
+  const now = Date.now();
+  document.querySelectorAll('[data-time]').forEach((el) => { el.textContent = timeAgo(el.dataset.time ? Number(el.dataset.time) : null, now); });
+}, 30e3);
+setInterval(() => { if (state.mode === 'live' && !document.hidden) refreshLive(); }, REFRESH);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && state.mode === 'live' && Date.now() - (state.live.checkedAt ?? 0) > REFRESH) refreshLive();
+});
+
+render();
+if (state.mode === 'live' || route().id.startsWith('live-')) refreshLive();

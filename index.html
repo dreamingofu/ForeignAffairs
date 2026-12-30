@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Meridian</title>
+    <meta name="description" content="A world map of events that teaches the vocabulary behind them." />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <script type="module" src="/src/main.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="top" id="header"></header>
+    <main id="content" tabindex="-1">
+      <section class="stage" id="stage" aria-label="Map">
+        <div id="map"></div>
+        <div id="controls"></div>
+      </section>
+      <aside class="updates" id="updates" aria-label="Stories"></aside>
+      <article class="guide" id="guide" aria-label="Field guide"></article>
+      <section class="page" id="page"></section>
+    </main>
+    <p class="sr-only" id="announcer" role="status"></p>
+    <noscript>Meridian needs JavaScript to draw its map.</noscript>
+  </body>
+</html>
