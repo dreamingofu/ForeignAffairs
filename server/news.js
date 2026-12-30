@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto';
 import { XMLParser } from 'fast-xml-parser';
-import { createArchive } from './archive.js';
+import { RETENTION } from './archive.js';
+import { afterFailure, afterSuccess, readHeaders } from './schedule.js';
 import { safeLink, sources } from '../src/data/sources.js';
 import { estimateLocation, estimateSeverity, estimateTopic, matchTerm } from '../src/lib/estimate.js';
 
-const TTL = 5 * 60e3;
-const RETRY_AFTER_FAILURE = 30e3;
-const TIMEOUT = 6e3; // One silent source must not hold up the others for long.
+const TIMEOUT = 10e3;
+const HEARTBEAT = 20e3;
+const UNREAD_LIMIT = 64 * 1024;
 const SUMMARY_LENGTH = 300;
 
 const parser = new XMLParser({ isArray: (name) => name === 'item' || name === 'category', parseTagValue: false, htmlEntities: true });
@@ -51,73 +52,190 @@ export function parseFeed(xml, source) {
   });
 }
 
-/** Fetches one fixed feed, caches it, and never replaces missing news with anything else. */
-function createSource(source, { fetch, now }) {
-  let cache = null;
+/**
+ * Keeps one fixed feed up to date, and never replaces missing news with anything else.
+ * The next request is planned only when one has ended, so requests to a publisher cannot overlap.
+ */
+function createSource(source, { fetch, now, onResult }) {
+  let cache = null; // The last good answer, with the headers needed to confirm it later.
   let failure = null;
-  let pending = null;
+  let failures = 0;
+  let timer = null;
+  let controller = null;
+  let stopped = false;
 
-  async function refresh() {
-    try {
-      const response = await fetch(source.feed, { signal: AbortSignal.timeout(TIMEOUT) });
-      if (!response.ok) throw new Error(`The feed answered with status ${response.status}`);
-      cache = { items: parseFeed(await response.text(), source), fetchedAt: now() };
-      failure = null;
-    } catch (error) {
-      failure = { message: error.message, at: now() };
+  async function request(signal) {
+    const headers = {};
+    if (cache?.headers.etag) headers['If-None-Match'] = cache.headers.etag;
+    if (cache?.headers['last-modified']) headers['If-Modified-Since'] = cache.headers['last-modified'];
+    const sentAt = now();
+    const response = await fetch(source.feed, { signal, headers });
+    const receivedAt = now();
+    const unchanged = cache !== null && response.status === 304;
+    if (!unchanged && !response.ok) {
+      response.body?.cancel().catch(() => {}); // Frees the connection.
+      throw Object.assign(new Error(`The feed answered with status ${response.status}`), { headers: readHeaders(response, ['retry-after', 'date']) });
     }
+    const items = unchanged ? cache.items : parseFeed(await response.text(), source);
+    // A 304 repeats only the headers that changed.
+    const kept = { ...(unchanged && cache.headers), ...readHeaders(response, ['cache-control', 'expires', 'etag', 'last-modified']) };
+    const wait = afterSuccess({ ...kept, ...readHeaders(response, ['age', 'date']) }, { sentAt, receivedAt });
+    return { wait, cache: { items, headers: kept, fetchedAt: now() } };
   }
 
-  return async () => {
-    const fresh = cache && now() - cache.fetchedAt < TTL;
-    const waiting = failure && now() - failure.at < RETRY_AFTER_FAILURE;
-    if (!fresh && !waiting) {
-      pending ??= refresh().finally(() => { pending = null; });
-      await pending;
+  async function refresh() {
+    controller = new AbortController();
+    const { signal } = controller;
+    const limit = setTimeout(() => controller.abort(new Error(`The feed did not answer within ${TIMEOUT / 1000} seconds`)), TIMEOUT);
+    let wait;
+    let observed = false;
+    try {
+      const result = await request(signal);
+      if (stopped) return;
+      ({ wait, cache } = result);
+      failure = null;
+      failures = 0;
+      observed = true;
+    } catch (error) {
+      if (stopped) return;
+      failure = error.message || 'The feed could not be read';
+      wait = afterFailure(++failures, error.headers ?? {}, now());
+    } finally {
+      clearTimeout(limit);
     }
-    return {
+    timer = setTimeout(refresh, wait);
+    onResult(observed ? cache : null);
+  }
+
+  return {
+    start: refresh,
+    stop() {
+      stopped = true;
+      clearTimeout(timer);
+      controller?.abort();
+    },
+    answered: () => cache !== null || failure !== null,
+    read: () => ({
       items: cache?.items ?? [],
-      status: { id: source.id, fetchedAt: cache?.fetchedAt ?? null, stale: Boolean(cache && failure), error: failure?.message ?? null },
-    };
+      status: {
+        id: source.id,
+        fetchedAt: cache?.fetchedAt ?? null,
+        stale: Boolean(cache && failure),
+        error: failure ?? (cache ? null : 'The feed has not answered yet'),
+      },
+    }),
   };
 }
 
 /**
- * Every source has its own cache, clock and failure, so one outage leaves the rest alone.
+ * Collects every feed in the background from `start` until `stop`. Page requests only read what is held.
+ * Every source has its own schedule and failure, so one outage leaves the rest alone.
  * Without an `archive`, nothing is stored and the archive fields stay empty.
  */
-export function createNewsService({ fetch = globalThis.fetch, now = Date.now, archive = null } = {}) {
-  const readers = sources.map((source) => createSource(source, { fetch, now }));
-  const recorded = new Map(); // The fetch time last stored for each source, so a cached answer is not a new observation.
+export function createNewsService({ fetch = globalThis.fetch, now = () => Date.now(), archive = null } = {}) {
+  const readers = sources.map((source) => createSource(source, { fetch, now, onResult }));
+  const subscribers = new Set();
+  const unsaved = new Map(); // Sightings the archive has not accepted yet, by article id.
+  const ready = Promise.withResolvers();
+  let saved = true;
+  let started = false;
+  let stopped = false;
 
-  function withArchive(results, items) {
-    if (!archive) return { archiveItems: [], archiveSince: null, archiveError: false };
-    const fresh = results.filter(({ status }) => status.fetchedAt !== null && status.fetchedAt !== recorded.get(status.id));
+  /** Also runs after a failed fetch, which prunes the archive and retries what an earlier write left. */
+  function save(observed) {
+    if (!archive) return;
     const time = now();
-    const saved = archive.record(fresh.map((r) => ({ items: r.items, seenAt: r.status.fetchedAt })), time);
-    if (saved) for (const { status } of fresh) recorded.set(status.id, status.fetchedAt);
-    const stored = archive.read(items, time);
+    for (const item of observed?.items ?? []) {
+      unsaved.set(item.id, { item, firstSeen: unsaved.get(item.id)?.firstSeen ?? observed.fetchedAt, lastSeen: observed.fetchedAt });
+    }
+    saved = archive.record([...unsaved.values()], time);
+    // While the file is unusable, keep no more than it would.
+    for (const [id, { lastSeen }] of unsaved) if (saved || lastSeen < time - RETENTION) unsaved.delete(id);
+  }
+
+  function onResult(observed) {
+    save(observed);
+    if (readers.some((r) => r.read().status.fetchedAt !== null) || readers.every((r) => r.answered())) ready.resolve();
+    for (const { change } of subscribers) change();
+  }
+
+  function start() {
+    if (started || stopped) return;
+    started = true;
+    for (const reader of readers) reader.start();
+  }
+
+  function readArchive(items) {
+    if (!archive) return { archiveItems: [], archiveSince: null, archiveError: false };
+    if (stopped) return { archiveItems: [], archiveSince: null, archiveError: true }; // Reading would open the file again.
+    const stored = archive.read(items, now());
     return { archiveItems: stored.items, archiveSince: stored.since, archiveError: !saved || !stored.ok };
   }
 
   return {
+    start,
+
+    /** Ends everything this service holds. It cannot be started again. */
+    stop() {
+      if (stopped) return;
+      stopped = true;
+      for (const reader of readers) reader.stop();
+      if (unsaved.size) save(null);
+      archive?.close();
+      ready.resolve();
+      for (const { close } of [...subscribers]) close();
+      subscribers.clear();
+    },
+
+    /** Waits only until the first feed has loaded, or all have failed. */
     async get() {
-      const results = await Promise.all(readers.map((read) => read()));
+      start();
+      await ready.promise;
+      const results = readers.map((r) => r.read());
       const loaded = results.some((r) => r.status.fetchedAt !== null);
       const items = results.flatMap((r) => r.items);
-      return { status: loaded ? 200 : 502, body: { items, sources: results.map((r) => r.status), ...withArchive(results, items) } };
+      return { status: loaded ? 200 : 502, body: { items, sources: results.map((r) => r.status), ...readArchive(items) } };
+    },
+
+    /** Calls `change` after every feed result, good or bad, and `close` when the service stops. Returns how to leave. */
+    subscribe(subscriber) {
+      if (stopped) subscriber.close();
+      else subscribers.add(subscriber);
+      return () => { subscribers.delete(subscriber); };
     },
   };
 }
 
-export function newsHandler(service = createNewsService({ archive: createArchive() })) {
+function refused(request, response) {
+  if (request.method === 'GET') return false;
+  response.writeHead(405, { Allow: 'GET' }).end();
+  return true;
+}
+
+/** `GET /api/news` */
+export function newsHandler(service) {
   return async (request, response) => {
-    if (request.method !== 'GET') {
-      response.writeHead(405, { Allow: 'GET' }).end();
-      return;
-    }
+    if (refused(request, response)) return;
     const { status, body } = await service.get();
     response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     response.end(JSON.stringify(body));
+  };
+}
+
+/** `GET /api/news/stream`: server-sent events that say when to read `/api/news` again. They carry no news themselves. */
+export function streamHandler(service) {
+  return (request, response) => {
+    if (refused(request, response)) return;
+    // A page that stopped reading is dropped. Its browser reconnects if it is still there.
+    const send = (text) => (response.writableLength > UNREAD_LIMIT ? response.destroy() : response.write(text));
+    const heartbeat = setInterval(() => send(': heartbeat\n\n'), HEARTBEAT);
+    let leave = () => {};
+    response.on('close', () => {
+      clearInterval(heartbeat);
+      leave();
+    });
+    response.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store' });
+    send(': connected\n\n'); // Sends the headers now, so the browser reports the stream as open.
+    leave = service.subscribe({ change: () => send('data: change\n\n'), close: () => response.end() });
   };
 }

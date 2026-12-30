@@ -1,0 +1,313 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { createNewsService, newsHandler, streamHandler } from '../server/news.js';
+import { sources } from '../src/data/sources.js';
+
+const ids = sources.map((s) => s.id);
+const others = ids.filter((id) => id !== 'bbc');
+const feed = (id, ...titles) => `<rss version="2.0"><channel>${titles.map((title) =>
+  `<item><title>${title}</title><link>https://www.${sources.find((s) => s.id === id).hosts[0]}/${encodeURIComponent(title)}</link></item>`).join('')}</channel></rss>`;
+/** Lets every answered request finish. Only timers and the date are mocked, so this takes no mocked time. */
+const settle = async () => { for (let i = 0; i < 10; i++) await new Promise(setImmediate); };
+const statusOf = (body, id) => body.sources.find((s) => s.id === id);
+
+/** A service on a mocked clock whose feeds answer only when the test says so. */
+function setup(t, options) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 0 });
+  const requests = [];
+  const service = createNewsService({
+    ...options,
+    fetch: (url, { signal, headers }) => new Promise((resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason));
+      requests.push({ id: sources.find((s) => s.feed === url).id, at: Date.now(), headers: new Headers(headers), signal, resolve, reject });
+    }),
+  });
+  t.after(() => service.stop());
+  const sent = (id) => requests.filter((r) => r.id === id);
+  return {
+    service, requests, sent,
+    get: async () => (await service.get()).body,
+    /** Answers the newest request to `id`. */
+    async answer(id, { titles = [`From ${id}`], body = feed(id, ...titles), status = 200, headers = {} } = {}) {
+      sent(id).at(-1).resolve(new Response(status === 304 ? null : body, { status, headers }));
+      await settle();
+    },
+    async wait(seconds) {
+      t.mock.timers.tick(seconds * 1000);
+      await settle();
+    },
+  };
+}
+
+test('starting asks every feed once, at the same time and without a request from a page', async (t) => {
+  const { service, requests } = setup(t);
+  assert.equal(requests.length, 0);
+  service.start();
+  service.start();
+  assert.deepEqual(requests.map((r) => [r.id, r.at]), ids.map((id) => [id, 0]));
+});
+
+test('any number of page requests causes no feed request', async (t) => {
+  const { service, requests, answer, get, wait } = setup(t);
+  service.start();
+  for (const id of ids) await answer(id, { headers: { 'Cache-Control': 'max-age=100' } });
+  await wait(99);
+  const bodies = await Promise.all(Array.from({ length: 20 }, get));
+  assert.equal(requests.length, ids.length);
+  assert.deepEqual(bodies[0].items.map((i) => i.source), ids);
+  assert.deepEqual(bodies[0].sources, ids.map((id) => ({ id, fetchedAt: 0, stale: false, error: null })));
+  await wait(1);
+  assert.equal(requests.length, ids.length * 2, 'the feeds are asked again on their own schedule');
+});
+
+test('a page never waits for a slow feed once any feed has loaded', async (t) => {
+  const { service, answer } = setup(t);
+  let result = null;
+  service.get().then((value) => { result = value; });
+  await settle();
+  assert.equal(result, null, 'there is nothing to show yet');
+  await answer('dw');
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body.items.map((i) => i.title), ['From dw']);
+  const waiting = statusOf(result.body, 'bbc');
+  assert.deepEqual([waiting.fetchedAt, waiting.stale], [null, false]);
+  assert.match(waiting.error, /not answered yet/);
+  await answer('bbc');
+  assert.equal((await service.get()).body.items.length, 2);
+});
+
+test('each feed follows its own schedule', async (t) => {
+  const { service, sent, answer, wait } = setup(t);
+  service.start();
+  await answer('bbc', { headers: { 'Cache-Control': 'max-age=4' } });
+  await answer('dw', { headers: { 'Cache-Control': 'private, max-age=33' } });
+  await answer('aljazeera', { headers: { 'Cache-Control': 'max-age=300', Age: '260' } });
+  // France 24 has not answered, which holds up nobody.
+  for (let second = 1; second <= 40; second++) {
+    await wait(1);
+    if (sent('bbc').at(-1).at === Date.now()) await answer('bbc', { headers: { 'Cache-Control': 'max-age=4' } });
+  }
+  assert.deepEqual(sent('bbc').map((r) => r.at / 1000), [0, 15, 30]);
+  assert.deepEqual(sent('dw').map((r) => r.at / 1000), [0, 33]);
+  assert.deepEqual(sent('aljazeera').map((r) => r.at / 1000), [0, 40]);
+});
+
+test('a silent feed is given up after ten seconds and never asked twice at once', async (t) => {
+  const { service, sent, wait, get, answer } = setup(t);
+  service.start();
+  await answer('dw');
+  await wait(9);
+  assert.equal(sent('bbc').length, 1);
+  assert.equal(sent('bbc')[0].signal.aborted, false);
+  await wait(1);
+  assert.equal(sent('bbc')[0].signal.aborted, true);
+  assert.match(statusOf(await get(), 'bbc').error, /10 seconds/);
+  await wait(14);
+  assert.equal(sent('bbc').length, 1);
+  await wait(1);
+  assert.equal(sent('bbc').length, 2);
+});
+
+test('a feed that stops halfway through its answer is given up too', async (t) => {
+  const { service, sent, wait, get, answer } = setup(t);
+  service.start();
+  await answer('dw');
+  const { signal, resolve } = sent('bbc')[0];
+  resolve(new Response(new ReadableStream({ start: (body) => signal.addEventListener('abort', () => body.error(signal.reason)) })));
+  await settle();
+  await wait(10);
+  assert.match(statusOf(await get(), 'bbc').error, /10 seconds/);
+  await wait(15);
+  assert.equal(sent('bbc').length, 2);
+});
+
+test('an unchanged feed is confirmed without a download', async (t) => {
+  const { service, sent, answer, wait, get } = setup(t);
+  service.start();
+  await answer('bbc', { headers: { ETag: 'W/"a"', 'Last-Modified': 'Tue, 29 Dec 2026 12:00:00 GMT', 'Cache-Control': 'max-age=20' } });
+  assert.equal(sent('bbc')[0].headers.get('if-none-match'), null);
+  await wait(20);
+  assert.equal(sent('bbc')[1].headers.get('if-none-match'), 'W/"a"');
+  assert.equal(sent('bbc')[1].headers.get('if-modified-since'), 'Tue, 29 Dec 2026 12:00:00 GMT');
+  await answer('bbc', { status: 304, headers: { ETag: 'W/"b"' } });
+  const body = await get();
+  assert.deepEqual(body.items.map((i) => i.title), ['From bbc']);
+  assert.deepEqual(statusOf(body, 'bbc'), { id: 'bbc', fetchedAt: 20e3, stale: false, error: null });
+  await wait(20);
+  assert.equal(sent('bbc').length, 3, 'the earlier max-age still applies when a 304 does not repeat it');
+  assert.equal(sent('bbc')[2].headers.get('if-none-match'), 'W/"b"');
+  await answer('bbc', { titles: ['New'] });
+  assert.deepEqual((await get()).items.map((i) => i.title), ['New']);
+  await wait(60);
+  assert.equal(sent('bbc')[3].headers.get('if-none-match'), null, 'a new version without a validator drops the old one');
+});
+
+test('an answer that cannot be read leaves the good headlines and their validator in place', async (t) => {
+  const { service, sent, answer, wait, get } = setup(t);
+  service.start();
+  await answer('bbc', { headers: { ETag: '"good"' } });
+  await wait(60);
+  await answer('bbc', { body: '<html></html>', headers: { ETag: '"bad"' } });
+  const body = await get();
+  assert.deepEqual(body.items.map((i) => i.title), ['From bbc']);
+  const { fetchedAt, stale, error } = statusOf(body, 'bbc');
+  assert.deepEqual([fetchedAt, stale], [0, true]);
+  assert.match(error, /not a readable RSS feed/);
+  await wait(15);
+  assert.equal(sent('bbc')[2].headers.get('if-none-match'), '"good"');
+  await answer('bbc', { status: 304 });
+  assert.deepEqual(statusOf(await get(), 'bbc'), { id: 'bbc', fetchedAt: 75e3, stale: false, error: null });
+});
+
+test('a failing feed backs off alone, honours Retry-After and recovers', async (t) => {
+  const { service, sent, answer, wait, get } = setup(t);
+  const gaps = () => sent('bbc').map((r) => r.at / 1000).map((at, i, all) => at - (all[i - 1] ?? 0)).slice(1);
+  service.start();
+  for (const id of others) await answer(id, { headers: { 'Cache-Control': 'max-age=300' } });
+  await answer('bbc', { status: 503 });
+  assert.match(statusOf(await get(), 'bbc').error, /503/);
+  await wait(15);
+  await answer('bbc', { status: 503 });
+  await wait(30);
+  await answer('bbc', { status: 429, headers: { 'Retry-After': '100' } });
+  await wait(99);
+  assert.deepEqual(gaps(), [15, 30]);
+  await wait(1);
+  await answer('bbc', { headers: { 'Cache-Control': 'max-age=20' } });
+  assert.equal(statusOf(await get(), 'bbc').error, null);
+  await wait(20);
+  await answer('bbc', { status: 500 });
+  await wait(15);
+  assert.deepEqual(gaps(), [15, 30, 100, 20, 15], 'a success resets the wait');
+  assert.ok(others.every((id) => sent(id).length === 1));
+});
+
+test('a total outage is an error, not invented news', async (t) => {
+  const { service, requests } = setup(t);
+  let result = null;
+  service.get().then((value) => { result = value; });
+  for (const { reject } of requests.slice(1)) reject(new Error('offline'));
+  await settle();
+  assert.equal(result, null, 'one feed could still answer');
+  requests[0].reject(new Error('offline'));
+  await settle();
+  assert.equal(result.status, 502);
+  assert.deepEqual(result.body.items, []);
+  assert.ok(result.body.sources.every((s) => s.error === 'offline' && s.fetchedAt === null && !s.stale));
+});
+
+test('subscribers hear about every result, after it can be read', async (t) => {
+  const { service, answer, wait } = setup(t);
+  const heard = [];
+  const listener = { change: () => service.get().then(({ body }) => heard.push(statusOf(body, 'bbc').fetchedAt ?? statusOf(body, 'bbc').error)), close: () => {} };
+  const unsubscribe = service.subscribe(listener);
+  service.start();
+  assert.equal(heard.length, 0);
+  for (const id of others) await answer(id, { headers: { 'Cache-Control': 'max-age=300' } });
+  assert.deepEqual(heard.splice(0), others.map(() => 'The feed has not answered yet'));
+  await answer('bbc', { headers: { ETag: '"a"' } });
+  await wait(60);
+  await answer('bbc', { status: 304 });
+  await wait(60);
+  await answer('bbc', { status: 500 });
+  assert.deepEqual(heard, [0, 60e3, 60e3]);
+  unsubscribe();
+  await wait(15);
+  await answer('bbc');
+  assert.equal(heard.length, 3);
+});
+
+test('stopping cancels requests and timers, frees waiting pages and ends subscriptions', async (t) => {
+  const { service, requests, sent, answer, wait } = setup(t);
+  const events = [];
+  service.subscribe({ change: () => events.push('change'), close: () => events.push('close') });
+  let result = null;
+  service.get().then((value) => { result = value; });
+  await settle();
+  service.stop();
+  service.stop();
+  await settle();
+  assert.equal(result.status, 502);
+  assert.ok(requests.every((r) => r.signal.aborted));
+  await answer('bbc');
+  await wait(3600);
+  service.start();
+  await service.get();
+  assert.equal(requests.length, ids.length);
+  assert.equal(sent('bbc').length, 1);
+  assert.deepEqual(events, ['close']);
+  service.subscribe({ change: () => {}, close: () => events.push('late') });
+  assert.deepEqual(events, ['close', 'late'], 'a stream opened too late is ended at once');
+});
+
+test('a scheduled refresh does not happen after stopping', async (t) => {
+  const { service, requests, answer, wait } = setup(t);
+  service.start();
+  for (const id of ids) await answer(id);
+  service.stop();
+  await wait(3600);
+  assert.equal(requests.length, ids.length);
+});
+
+/** The parts of an HTTP response that the handlers use. */
+function fakeResponse() {
+  const response = new EventEmitter();
+  return Object.assign(response, {
+    text: '', writableLength: 0, destroyed: false,
+    writeHead(status, headers) { return Object.assign(response, { status, headers }); },
+    write(chunk) { response.text += chunk; return true; },
+    end(chunk = '') { response.text += chunk; response.ended = true; response.emit('close'); },
+    destroy() { response.destroyed = true; response.emit('close'); },
+  });
+}
+
+test('the stream sends unnamed messages, heartbeats and nothing after the page leaves', async (t) => {
+  const { service, answer, wait } = setup(t);
+  const response = fakeResponse();
+  streamHandler(service)({ method: 'GET' }, response);
+  assert.equal(response.status, 200);
+  assert.match(response.headers['Content-Type'], /^text\/event-stream/);
+  assert.equal(response.headers['Cache-Control'], 'no-store');
+  assert.match(response.text, /^:.*\n\n$/, 'only a comment, which opens the stream');
+  response.text = '';
+  service.start();
+  await answer('bbc', { headers: { 'Cache-Control': 'max-age=300' } });
+  assert.equal(response.text, 'data: change\n\n');
+  response.text = '';
+  for (const id of others) await answer(id, { headers: { 'Cache-Control': 'max-age=300' } });
+  response.text = '';
+  await wait(20);
+  assert.match(response.text, /^:.*\n\n$/);
+  response.emit('close');
+  response.text = '';
+  await wait(600);
+  assert.equal(response.text, '');
+});
+
+test('a page that has stopped reading is disconnected instead of filling memory', async (t) => {
+  const { service, wait } = setup(t);
+  const response = fakeResponse();
+  streamHandler(service)({ method: 'GET' }, response);
+  response.writableLength = 1e6;
+  await wait(20);
+  assert.equal(response.destroyed, true);
+});
+
+test('stopping ends open streams', (t) => {
+  const { service } = setup(t);
+  const response = fakeResponse();
+  streamHandler(service)({ method: 'GET' }, response);
+  service.stop();
+  assert.equal(response.ended, true);
+});
+
+test('both endpoints only answer GET', async (t) => {
+  const { service, requests } = setup(t);
+  for (const handler of [newsHandler(service), streamHandler(service)]) {
+    const response = fakeResponse();
+    await handler({ method: 'POST' }, response);
+    assert.deepEqual([response.status, response.headers.Allow, response.ended], [405, 'GET', true]);
+  }
+  assert.equal(requests.length, 0);
+});
