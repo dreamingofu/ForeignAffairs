@@ -12,7 +12,7 @@ const { profiles } = bake;
 const names = (query) => matchCountries(directory, query).map((c) => c.name);
 const shared = pairs['cuba/iran'];
 const everyEntry = [
-  ...shared.timeline,
+  ...Object.values(pairs).flatMap((p) => p.timeline),
   ...Object.values(deepProfiles).flatMap((p) => [...p.timeline, ...p.sections.flatMap((s) => s.items)]),
 ];
 
@@ -81,7 +81,7 @@ test('every country is the first result for its own name, with or without the ar
 
 test('snippets quote entries word for word', () => {
   const hits = searchTopics('iran', { directory, profiles: null, deepProfiles, pairs });
-  const originals = [shared.summary, ...everyEntry.map((e) => [`${e.title}.`, e.text, e.claimant, e.response, e.money, e.context, e.why].filter(Boolean).join(' '))];
+  const originals = [...Object.values(pairs).map((p) => p.summary), ...everyEntry.map((e) => [`${e.title}.`, e.text, e.claimant, e.response, e.money, e.context, e.why].filter(Boolean).join(' '))];
   assert.ok(hits.length > 20);
   for (const h of hits) assert.ok(originals.some((o) => o.includes(h.snippet.replace(/^…|…$/g, ''))), h.snippet);
 });
