@@ -135,6 +135,17 @@ Each story shows a short **source assessment**. Open it for the reasons, any poi
 
 **Relationship map**, beside the page title, opens `relationships.html`. An open source assessment also has an **Explore ties** link when the report names one or two countries, and a Live story guide has one when it names two. The headline decides which two. When it names more, no pair is picked, and an estimated place alone gives no link. The link shows which countries are named. It does not say that they are allies, opponents or related through the event.
 
+## Daily briefing
+
+The daily briefing on the Briefings page picks at most five Live stories published in the last 24 hours. The window rolls, so it does not start at midnight. It uses all collected reports, unlike the **Daily** tab of the watchlist, which shows only stories that match your countries and subjects. The counts of stories, publishers and official sources cover every eligible story, not only the five.
+
+- **Selection** uses the same stories as Intelligence, so undated, outdated and denied reports are left out. More sources, a higher severity estimate and a recent time raise a story. An official source counts as much as one publisher. Separate crises always come first, and conflict, risk and diplomacy are balanced among them. If only further stories on the same crises are left, one from a lane not yet shown goes first. Any lane can lead, and on some days one is missing.
+- **Sources** come with the same assessment as in Intelligence. Official and disputed accounts stay in and are marked.
+- **Why it may matter** gives one possible consequence and what to watch next. It is general background by Meridian, tied to a word in the report. Threats, forecasts and denials get no such consequence, and neither does wording that does not clearly fit. The page can then show a follow-up question to check instead, which is not a claim about the event.
+- **Limits**. Selection rests on keywords and on the feeds that Meridian collects. It can miss important events, or show two stories on one crisis. Being listed does not mean that a report is confirmed.
+
+In Demo, the briefing shows invented examples, labelled as such, with no source counts.
+
 ## Country Intelligence
 
 `countries.html`, linked as Countries, has a searchable page for each country with history, ties, money and security. Some countries, such as Cuba and Iran, have researched, sourced timelines. The other pages use archived CIA World Factbook text. Details: [docs/country-intelligence.md](docs/country-intelligence.md).
@@ -161,7 +172,7 @@ uv run --with numpy --with pillow --with scipy scripts/bake_maps.py hormuz   # o
 - `src/main.js`: state, routes and page rendering
 - `src/map.js`: Leaflet map, layers, pins and guided tours
 - `src/context`: background for live guides, section bar and archive handling
-- `src/intelligence`: lanes, what changed, source assessments and the last visit
+- `src/intelligence`: lanes, what changed, the daily briefing, source assessments and the last visit
 - `src/countries`: Country Intelligence pages and researched histories
 - `src/lib`: tested logic (filters, estimates, coverage grouping, geometry, escaping)
 - `src/data`: stories, glossary, place list, news sources
