@@ -1,0 +1,71 @@
+import { REVIEWED, S } from './sources.js';
+
+const drones = {
+  title: 'Claims about drones and missiles', date: '2026', evidence: 'alleged', covers: 'That Cuba was building weapons to threaten the United States.',
+  claimant: 'The United States says Cuba was building a drone and missile programme that threatened US territory, with Iranian help.',
+  response: 'Cuba denies having offensive weapons aimed at the United States. AP and other news organisations report that Washington has not provided evidence of an imminent threat.',
+  text: 'The claim was used to justify the strike on Havana on 28 December 2026.',
+  sources: [S.apStrike, S.ajDrones, S.abcDrones],
+};
+
+export default {
+  slug: 'cuba',
+  reviewed: REVIEWED,
+  summary: 'The largest country in the Caribbean. It was a Spanish colony until 1898 and became a republic in 1902. A revolution in 1959 led to a one-party communist state and a long dispute with the United States.',
+  coverage: 'The timeline is selective. English-language, US and UN sources are over-represented, and Cuban archives were not consulted. The events of December 2026 were still developing at the time of review.',
+  timeline: [
+    { date: '1511–1886', title: 'Conquest, sugar and slavery', text: 'Spain began its conquest in 1511 and was importing enslaved Africans by 1526. Indigenous numbers collapsed. Slavery was not abolished until 1886.', why: 'African, Spanish and Indigenous history still shape Cuban society and culture.', sources: [S.bbcCuba, S.factbookCuba] },
+    { date: '1868–1898', title: 'Wars of independence', text: 'The Ten Years War ended in 1878 with reforms that were mostly not delivered. José Martí led a new war from 1895. The United States entered in 1898 and defeated Spain.', why: 'Cubans had fought for independence for years before the US arrived, a point still central to national memory.', sources: [S.bbcCuba, S.spanishWar] },
+    { date: '1898–1902', title: 'From Spanish rule to US occupation', text: 'Spain gave up Cuba in the Treaty of Paris, and US forces governed the island. The Republic of Cuba took over on 20 May 1902.', why: 'Independence came with conditions, which Cuba’s present government cites when it rejects 1902 as the date of true independence.', sources: [S.paris1898, S.usCuba, S.factbookCuba] },
+    { date: '1901–1934', title: 'The Platt Amendment', evidence: 'documented', covers: 'The terms, the interventions and the repeal.', text: 'The US required Cuba to accept its right to intervene and to lease land for bases. US forces intervened in 1906, 1912, 1917 and 1920. The terms were repealed in 1934, but the US kept Guantánamo Bay.', why: 'It limited Cuban sovereignty for a generation and explains the base that remains today.', sources: [S.platt, S.usCuba] },
+    { date: '1952–1959', title: 'Batista and the revolution', text: 'Fulgencio Batista seized power in 1952. Fidel Castro’s guerrilla movement forced him out in January 1959.', why: 'The revolution replaced a dictatorship and then became a one-party state.', sources: [S.bbcCuba, S.usCuba] },
+    { date: '1960–1961', title: 'Nationalisation, rupture and the Bay of Pigs', evidence: 'documented', covers: 'The invasion, the CIA’s role and the break in relations.', text: 'Cuba took over US businesses without compensation. Washington cut relations in January 1961. In April a CIA-planned invasion by Cuban exiles was defeated in two days.', why: 'It pushed Cuba closer to Moscow and strengthened Castro at home.', sources: [S.bayOfPigs, S.usCuba, S.bbcCuba] },
+    { date: 'October 1962', title: 'The Cuban Missile Crisis', evidence: 'documented', covers: 'The missiles, the quarantine and the settlement.', text: 'The Soviet Union placed nuclear missiles in Cuba, and the US ordered a naval “quarantine”. Moscow removed them after Washington pledged not to invade.', why: 'It was among the closest approaches to nuclear war. The weapons were Soviet, not Cuban.', sources: [S.missiles, S.bbcCuba] },
+    { date: '1976–1991', title: 'War in Angola', evidence: 'documented', covers: 'The withdrawal and its date.', text: 'Cuba sent troops to support Angola’s government against rebels and South African forces. It agreed to leave in 1988, and the UN confirmed that the last troops had left by 25 May 1991.', why: 'A small country fought far from home, and the settlement was tied to the end of a regional war.', sources: [S.unavem, S.bbcCuba] },
+    { date: '1980', title: 'The Mariel boatlift', text: 'About 125,000 Cubans left for the United States.', why: 'It was one of several large departures that built the Cuban community in Florida.', sources: [S.bbcCuba] },
+    { date: '1991–1993', title: 'Soviet support ends', text: 'The Soviet collapse cut off Cuba’s main partner. The government allowed use of the US dollar and opened parts of the economy.', why: 'The shortages of the 1990s are the standard against which later crises are measured.', sources: [S.bbcCuba] },
+    { date: '1996', title: 'The US embargo is written into law', evidence: 'documented', covers: 'The passage of the law.', text: 'After Cuba shot down two aircraft flown by exiles, the US Congress passed the LIBERTAD Act, known as Helms-Burton.', why: 'A president can no longer end the embargo alone. It would take a change in law.', sources: [S.libertad, S.bbcCuba] },
+    { date: '2003', title: 'The “Black Spring”', text: 'Cuba jailed 75 dissidents for terms of up to 28 years.', why: 'It drew wide condemnation and led the EU to limit official contacts.', sources: [S.bbcCuba] },
+    { date: '2008–2021', title: 'After Fidel Castro', text: 'Raúl Castro became president in 2008. Miguel Díaz-Canel followed as president in 2018 and party leader in 2021. A new constitution took effect in 2019.', why: 'The family’s formal rule ended, while the one-party system stayed.', sources: [S.factbookCuba, S.bbcCuba] },
+    { date: '2014–2015', title: 'Embassies reopen', text: 'Barack Obama and Raúl Castro announced a new start in December 2014. Embassies reopened in 2015, but the embargo remained.', why: 'It was the first full diplomatic contact since 1961. Later US governments reversed much of the opening.', sources: [S.bbcCuba, S.factbookCuba] },
+    { date: 'July 2021', title: 'The largest protests in decades', evidence: 'corroborated', covers: 'Large protests followed by arrests. The total detained is a count by rights groups.', origins: [['BBC reporting', S.bbcProtests], ['Cuban rights groups, cited by Human Rights Watch', S.hrwCuba22]], text: 'Thousands protested over shortages, the pandemic and political freedom. Cuban rights groups counted more than 1,000 detentions.', why: 'It showed how far public frustration had spread, and brought long prison terms.', sources: [S.bbcProtests, S.hrwCuba22] },
+    { date: '29 January 2026', title: 'US order against oil supplies', evidence: 'documented', covers: 'The order and its terms.', text: 'A US executive order set up tariffs on countries that sell or provide oil to Cuba.', why: 'It deepened a severe fuel and electricity crisis.', sources: [S.oilOrder, S.apStrike] },
+    { date: '28 December 2026', title: 'The US strikes Havana', evidence: 'corroborated', covers: 'That the strike took place. The injury count is Cuba’s.', origins: [['The US government, which announced it', S.ajStrike], ['AP reporting from Havana', S.apStrike]], text: 'US aircraft hit a naval shipyard in the capital. Cuba reported one person injured and announced that it was cutting diplomatic ties.', why: 'AP called it the most significant known US military action against Cuba since 1961. Its consequences are not yet known.', sources: [S.apStrike, S.ajStrike, S.pbsStrike] },
+  ],
+  sections: [
+    { id: 'identity', title: 'Culture, land and industries', items: [
+      { title: 'Music and memory', text: 'Rumba grew in poor neighbourhoods and ports such as Havana and Matanzas. It draws mainly on African culture, with Caribbean and Spanish elements. UNESCO recognised it in 2016.', sources: [S.rumba] },
+      { title: 'Old Havana', text: 'Founded in 1519, Havana was one of the Caribbean’s main shipbuilding centres by the 17th century. Its old city and forts are a World Heritage site.', sources: [S.havana] },
+      { title: 'Land and people', text: 'Cuba is the largest country in the Caribbean. It is mostly flat or rolling, with mountains in the southeast. Spanish is the official language.', sources: [S.factbookCuba] },
+      { title: 'What it makes and sells', text: 'The main industries include nickel, cobalt, medicines, tobacco and sugar. Leading exports in 2023 were tobacco, nickel and spirits.', sources: [S.factbookCuba] },
+    ] },
+    { id: 'relations', title: 'Foreign relations', items: [
+      { title: 'United States', text: 'The dominant relationship, from occupation and investment to embargo and armed confrontation. Cuba announced a break in relations on 28 December 2026. A day later, both embassies were still staffed.', sources: [S.usCuba, S.pbsStrike] },
+      { title: 'Soviet Union and Russia', text: 'Moscow was Cuba’s main ally and supporter until 1991. Its last military base on the island, at Lourdes, closed in 2002. Ties have since been rebuilt.', sources: [S.bbcCuba] },
+      { title: 'Venezuela', text: 'Venezuela supplied oil while Cuba sent doctors, an exchange that made Cuba dependent on one supplier.', sources: [S.factbookCuba] },
+      { title: 'Iran', text: 'Political allies since 1979, with cooperation in vaccines and a modest record of trade.', link: '#/cuba/iran', sources: [S.mediation, S.gtr] },
+      { title: 'At the United Nations', text: 'The General Assembly has called for an end to the US embargo every year since 1992. In 2024 the vote was 187 to 2, with one abstention.', evidence: 'documented', covers: 'The vote.', sources: [S.embargoVote] },
+    ] },
+    { id: 'money', title: 'Money and debt', items: [
+      { title: 'Embargo or policy?', evidence: 'disputed', covers: 'How much of the damage the embargo causes.', claimant: 'Cuba’s government presents the US embargo as the source of its economic problems.', response: 'Critics also point to the state-run economy and corruption, which the Factbook lists among its problems.', text: 'The embargo is real and long-lasting. How much damage it causes compared with domestic policy is argued over.', sources: [S.factbookCuba, S.embargoVote] },
+      { title: 'Paris Club: promised and paid', date: '2015–2021', evidence: 'documented', covers: 'The 2015 terms. The missed payments are from news reports.', text: 'Creditors cancelled $8.5 billion in overdue interest, and Cuba promised to repay $2.6 billion over 18 years. In 2021 it was given more time after missing payments. The promise and the payments are different figures.', sources: [S.ukParisClub, S.parisClub, S.parisClub2021] },
+      { title: 'Credit from Iran', reportedBy: 'Iranian officials, through the Financial Tribune', text: 'Of €200 million offered, about €80 million was reportedly used. About €43 million was still owed in 2016.', link: '#/cuba/iran/credit-line', sources: [S.gtr, S.tribune] },
+    ] },
+    { id: 'military', title: 'Military history', items: [
+      { title: 'The armed forces at home', text: 'The military sees the United States as its main threat and is central to the government. It reportedly has interests in tourism, banking, trade and construction.', sources: [S.factbookCuba] },
+      { title: 'Operations abroad', text: 'Cuban troops fought in Angola from the 1970s, and also supported Ethiopia. The last soldiers left Angola in 1991.', sources: [S.bbcCuba, S.unavem] },
+      { title: 'Guantánamo Bay', evidence: 'documented', covers: 'The origin of the lease.', text: 'The US naval base dates from the Platt Amendment era. The US kept its lease when the amendment was repealed in 1934.', sources: [S.platt] },
+    ] },
+    { id: 'controversies', title: 'Controversies', items: [
+      { title: 'Political prisoners', reportedBy: 'Human Rights Watch. The count is by Prisoners Defenders', text: 'Human Rights Watch says Cuba represses and punishes virtually all forms of dissent. The group Prisoners Defenders counted nearly 700 political prisoners in October 2025.', sources: [S.hrwCuba26, S.hrwCuba22, S.bbcCuba] },
+      { title: 'The US terrorism list', date: '1982–today', evidence: 'disputed', covers: 'Whether the label is justified. The listing dates are on record.', claimant: 'The US listed Cuba in 1982, removed it in 2015 and listed it again in January 2021. An attempt to remove it in January 2025 was reversed within days.', response: 'Cuba rejects the label and says it does not harbour, support or finance terrorism.', text: 'Being on the list is a fact. Whether Cuba meets the test is what the two sides dispute.', sources: [S.terrorList, S.relisting, S.cfr, S.mef] },
+      { title: 'Germ-weapon claims', date: '2002–2005', evidence: 'disputed', covers: 'Whether Cuba had a weapons effort.', claimant: 'A senior US official said Cuba had a limited offensive biological weapons effort.', response: 'In 2005 US intelligence agencies found it unclear whether Cuba had one then or ever.', text: 'The claim was linked to Cuba’s exports of medical technology.', link: '#/cuba/iran/germ-claims', sources: [S.bolton, S.bioweapons2005] },
+      drones,
+    ] },
+    { id: 'agreements', title: 'International agreements', items: [
+      { title: 'Treaty of Paris', date: '10 December 1898', evidence: 'documented', covers: 'The treaty text.', text: 'Spain gave up Cuba. The treaty was signed by Spain and the United States, not by Cubans.', sources: [S.paris1898] },
+      { title: 'Nuclear safeguards', date: 'In force 3 June 2004', evidence: 'documented', covers: 'Cuba’s membership and agreements.', text: 'Cuba joined the IAEA in 1957. Its full safeguards agreement, tied to the Non-Proliferation Treaty and Latin America’s nuclear-weapon-free zone, is in force, along with an Additional Protocol that allows wider inspections.', sources: [S.iaeaCuba] },
+      { title: 'Angola settlement', date: 'December 1988', evidence: 'documented', covers: 'The UN-verified withdrawal.', text: 'Cuba agreed to withdraw from Angola under UN verification, and did so by May 1991.', sources: [S.unavem, S.bbcCuba] },
+    ] },
+  ],
+};

@@ -25,7 +25,7 @@ svg { display: block; flex: none; }
 .fine { font: 400 13px/1.45 var(--ui); color: var(--soft); }
 
 /* Header */
-.top { position: relative; z-index: 1200; display: flex; align-items: center; padding: 0 20px 0 26px; background: #fff; border-bottom: 1px solid var(--line); }
+.top { position: relative; z-index: 1200; display: flex; min-width: 0; align-items: center; padding: 0 20px 0 26px; background: #fff; border-bottom: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 14px; color: var(--navy); font: 700 41px/1 var(--display); letter-spacing: -0.025em; text-decoration: none; }
 .brand span { padding-bottom: 5px; }
 .globe { width: 39px; height: 39px; }
@@ -351,14 +351,21 @@ article.guide .fine { margin-top: 12px; }
   .cards { grid-template-columns: 1fr 1fr; gap: 22px 14px; }
   .card strong { font-size: 19px; }
 }
+@media (min-width: 861px) { .world .top nav, .pages .top nav { margin-right: 20px; } }
+@media (max-width: 860px) { .world .search:not(:focus-within), .pages .search:not(:focus-within) { width: calc(100% - 324px); } } /* Leaves room for four links. */
+@media (max-width: 480px) {
+  /* Search shrinks to its icon until it is used. */
+  .world .search:not(:focus-within), .pages .search:not(:focus-within) { width: 44px; min-width: 0; }
+  :is(.world, .pages) .search:not(:focus-within) input { position: absolute; inset: 0; opacity: 0; }
+}
 @media (max-width: 385px) {
   .top, .guide .top { padding: 0 12px; }
   .brand, .guide .brand { gap: 7px; font-size: 25px; }
   .globe, .guide .globe { width: 24px; height: 24px; }
   .top nav, .guide .top nav { gap: 11px; font-size: 15px; }
   .filters select { padding: 0 24px 1px 9px; background-position: right 8px center; font-size: 13.500px; }
-  /* Search shrinks to its icon until it is used. */
-  .search:not(:focus-within), .guide .search:not(:focus-within) { width: 44px; min-width: 0; }
-  .search:not(:focus-within) input { position: absolute; inset: 0; opacity: 0; }
+  .guide .search:not(:focus-within) { width: 44px; min-width: 0; }
+  .guide .search:not(:focus-within) input { position: absolute; inset: 0; opacity: 0; }
 }
+@media (max-width: 345px) { .world .top nav, .pages .top nav { gap: 7px; font-size: 13px; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

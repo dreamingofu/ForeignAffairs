@@ -7,6 +7,8 @@ import 'leaflet/dist/leaflet.css';
 import './styles.css';
 import { demoEvents } from './data/demo.js';
 import { glossary } from './data/glossary.js';
+import directory from './countries/directory.json';
+import { matchCountries } from './countries/match.js';
 import { icons } from './icons.js';
 import { clock, filterEvents, timeAgo, timelineLabel, timelineTicks, withLeadFirst } from './lib/events.js';
 import { html, raw } from './lib/html.js';
@@ -82,10 +84,10 @@ function renderHeader() {
     <nav aria-label="Main">
       ${guide ? html`
         <details class="menu"><summary>Explore ${icons.down}</summary>
-          <div>${link('#/', 'World map')}${link('#/briefings', 'Briefings')}${link('#/saved', 'Saved stories')}</div>
+          <div>${link('#/', 'World map')}${link('#/briefings', 'Briefings')}${link('countries.html', 'Country Intelligence')}${link('#/saved', 'Saved stories')}</div>
         </details>
         ${link('#/learn', 'Field guides')}${link('#/glossary', 'Glossary')}`
-      : html`${link('#/', 'World map', name === 'map')}${link('#/briefings', 'Briefings', name === 'briefings')}${link('#/learn', 'Learn', name === 'learn' || name === 'glossary')}`}
+      : html`${link('#/', 'World map', name === 'map')}${link('#/briefings', 'Briefings', name === 'briefings')}${link('#/learn', 'Learn', name === 'learn' || name === 'glossary')}${link('countries.html', 'Countries')}`}
     </nav>
     <div class="search" role="search">
       ${icons.search}
@@ -103,10 +105,13 @@ function renderResults() {
   if (!query) return;
   const stories = filterEvents(allEvents(), { now: Date.now(), hours: 1e6, query }).slice(0, 6);
   const terms = Object.entries(glossary).filter(([, t]) => `${t.term} ${t.definition}`.toLowerCase().includes(query)).slice(0, 4);
+  const countries = matchCountries(directory, query).slice(0, 4);
   box.innerHTML = html`
     ${stories.length > 0 && html`<h2>Stories</h2>${stories.map((e) => html`<a href="#/story/${e.id}">${severityDot(e)}<span>${e.title}<small>${e.place?.name ?? 'No location estimate'}</small></span></a>`)}`}
     ${terms.length > 0 && html`<h2>Glossary</h2>${terms.map(([id, t]) => html`<a href="#/glossary/${id}"><span>${t.term}<small>${t.definition}</small></span></a>`)}`}
-    ${!stories.length && !terms.length && html`<p>No stories or terms match “${state.query.trim()}”.</p>`}`;
+    ${countries.length > 0 && html`<h2>Countries</h2>${countries.map((c) => html`<a href="countries.html#/${c.slug}"><span>${c.name}<small>History, ties, money and security</small></span></a>`)}`}
+    ${!stories.length && !terms.length && !countries.length && html`<p>No stories, terms or countries match “${state.query.trim()}”.</p>`}
+    <a href="countries.html#/find/${encodeURIComponent(query)}"><span>Search country histories for “${state.query.trim()}”</span></a>`;
 }
 
 /* ---------- World view ---------- */
@@ -482,6 +487,9 @@ document.addEventListener('input', (event) => {
     if (route().name === 'map') updateWorld();
   }
 });
+
+// Pressing a result must not blur the box: a collapsed search would move the link away before the click lands.
+document.addEventListener('mousedown', (event) => { if (event.target.closest('#results')) event.preventDefault(); });
 
 document.addEventListener('focusin', (event) => { if (event.target.id === 'search') renderResults(); });
 
