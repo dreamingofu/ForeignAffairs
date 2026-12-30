@@ -62,7 +62,8 @@ test('any number of page requests causes no feed request', async (t) => {
   assert.deepEqual(bodies[0].items.map((i) => i.source), ids);
   assert.deepEqual(bodies[0].sources, ids.map((id) => ({ id, fetchedAt: 0, stale: false, error: null })));
   await wait(1);
-  assert.equal(requests.length, ids.length * 2, 'the feeds are asked again on their own schedule');
+  const due = sources.filter((s) => (s.minWait ?? 0) <= 100e3).map((s) => s.id);
+  assert.deepEqual(requests.slice(ids.length).map((r) => r.id).toSorted(), due.toSorted(), 'the feeds are asked again on their own schedule');
 });
 
 test('USGS is asked at most once a minute, whatever its headers say and however often it fails', async (t) => {
@@ -81,6 +82,19 @@ test('USGS is asked at most once a minute, whatever its headers say and however 
   assert.equal(sent('usgs').length, 4);
   await wait(1);
   assert.equal(sent('usgs').length, 5, 'a longer freshness still counts');
+});
+
+test('sources that publish rarely, or share a publisher, are asked less often', async (t) => {
+  const { service, sent, answer, wait } = setup(t);
+  const slowest = { mundo: 60, eucouncil: 300, fcdo: 300, globalvoices: 600, ofac: 600 };
+  service.start();
+  for (const id of Object.keys(slowest)) await answer(id, { headers: { 'Cache-Control': 'no-store, max-age=1' } });
+  for (let second = 1; second <= 600; second++) {
+    await wait(1);
+    if (sent('mundo').at(-1).at === Date.now()) await answer('mundo');
+  }
+  assert.deepEqual(sent('mundo').slice(0, 3).map((r) => r.at / 1000), [0, 60, 120]);
+  for (const id of ['eucouncil', 'fcdo', 'globalvoices', 'ofac']) assert.equal(sent(id)[1].at / 1000, slowest[id], id);
 });
 
 test('a week without significant earthquakes is a healthy answer and replaces the last list', async (t) => {

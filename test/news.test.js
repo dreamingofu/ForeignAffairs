@@ -2,17 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseFeed, parseQuakes } from '../server/news.js';
 import { readFileSync } from 'node:fs';
-import { sources } from '../src/data/sources.js';
+import { estimateLocation, estimateSeverity, estimateTopic, matchTerm } from '../src/lib/estimate.js';
+import { byline, publisherOf, safeLink, sourceLanguage, sourceRole, sources } from '../src/data/sources.js';
 
 const [bbc, aljazeera] = sources;
 const [un, usgs] = ['un', 'usgs'].map((id) => sources.find((s) => s.id === id));
+const [mundo, globalvoices, eucouncil, fcdo, ofac] = ['mundo', 'globalvoices', 'eucouncil', 'fcdo', 'ofac'].map((id) => sources.find((s) => s.id === id));
 const LINKS = { bbc: 'https://www.bbc.co.uk/news/1', aljazeera: 'https://www.aljazeera.com/news/1' };
 const item = (title, link = LINKS.bbc, date = 'Tue, 29 Dec 2026 20:40:58 GMT', extra = '') =>
   `<item><title><![CDATA[${title}]]></title><description>Tom &amp; co</description><link>${link}</link><guid>${title}</guid><pubDate>${date}</pubDate>${extra}</item>`;
 const feed = (...items) => `<?xml version="1.0"?><rss version="2.0"><channel><title>Feed</title>${items.join('')}</channel></rss>`;
 
-test('every source is a distinct publisher with an https feed', () => {
-  assert.deepEqual(sources.map((s) => s.id), ['bbc', 'aljazeera', 'dw', 'france24', 'un', 'usgs']);
+test('every source has its own id, name and https feed', () => {
+  assert.deepEqual(sources.map((s) => s.id), ['bbc', 'aljazeera', 'dw', 'france24', 'un', 'usgs', 'mundo', 'globalvoices', 'eucouncil', 'fcdo', 'ofac']);
   assert.equal(new Set(sources.map((s) => s.id)).size, sources.length);
   assert.equal(new Set(sources.map((s) => s.name)).size, sources.length);
   for (const s of sources) assert.equal(new URL(s.feed).protocol, 'https:');
@@ -139,4 +141,88 @@ test('an empty list is a valid answer, but an unreadable one is not', () => {
   const unreadable = ['', '<html></html>', 'null', '{}', '{"type":"FeatureCollection"}', '{"features":[]}',
     changed((f, body) => { body.features = body.features.map(({ id }) => ({ id, properties: { type: 'earthquake' } })); })];
   for (const body of unreadable) assert.throws(() => parseQuakes(body, usgs), /not a readable earthquake feed/, body.slice(0, 40));
+});
+
+const fixture = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
+
+test('official sources carry a role, and BBC Mundo belongs to the BBC', () => {
+  assert.deepEqual(sources.filter((s) => sourceRole(s.id)).map((s) => s.id), ['un', 'usgs', 'eucouncil', 'fcdo', 'ofac']);
+  assert.deepEqual([publisherOf('mundo'), publisherOf('bbc'), publisherOf('globalvoices'), publisherOf(undefined)], ['bbc', 'bbc', 'globalvoices', 'bbc']);
+});
+
+test('a source in another language says so beside its name', () => {
+  assert.deepEqual([sourceLanguage('mundo'), sourceLanguage('bbc'), sourceLanguage('unknown'), sourceLanguage(undefined)], ['es', 'en', 'en', 'en']);
+  assert.equal(byline('mundo'), 'BBC Mundo (in Spanish)');
+  assert.equal(byline('bbc'), 'BBC News');
+  assert.equal(byline('eucouncil'), 'EU Council (EU institution)');
+});
+
+test('new sources accept only their own exact hosts', () => {
+  const good = { mundo: 'https://www.bbc.com/mundo/articles/a', globalvoices: 'https://globalvoices.org/2026/a', eucouncil: 'https://www.consilium.europa.eu/en/press/a', fcdo: 'https://www.gov.uk/government/news/a', ofac: 'https://www.federalregister.gov/documents/a' };
+  for (const [id, link] of Object.entries(good)) {
+    assert.equal(safeLink(link, id), link);
+    for (const bad of [link.replace('https:', 'http:'), link.replace(/(https:..[^/]+)/, '$1.evil.example'), 'https://europa.eu/a', 'https://service.gov.uk/a']) assert.equal(safeLink(bad, id), null, bad);
+  }
+});
+
+test('Spanish reports go through the same estimates as English ones', () => {
+  const title = 'Mueren 40 personas en un ataque en Cuba';
+  const [story] = parseFeed(feed(item(title, 'https://www.bbc.com/mundo/articles/a')), mundo);
+  const { level, matched } = estimateSeverity(`${title} `);
+  assert.deepEqual([story.severity, story.severityMatch, story.topic, story.term, story.place],
+    [level, matched, estimateTopic(title), matchTerm(title)?.id ?? null, estimateLocation(title)]);
+  assert.equal(story.place.name, 'Cuba');
+  assert.equal(story.publishedAt, Date.parse('2026-12-29T20:40:58Z'));
+});
+
+test('a feed without clear permission for its summaries gives only headlines and links', () => {
+  const [story] = parseFeed(feed(item('Titular', 'https://www.bbc.com/mundo/articles/a')), mundo);
+  assert.deepEqual([story.title, story.summary, story.link], ['Titular', '', 'https://www.bbc.com/mundo/articles/a']);
+  assert.equal(parseFeed(feed(item('Headline', 'https://globalvoices.org/a')), globalvoices)[0].summary, 'Tom & co');
+});
+
+test('US dollars do not place a story in the United States', () => {
+  const [story] = parseFeed(feed(item('Ringgit reserves rise by US$7 billion', 'https://globalvoices.org/a')), globalvoices);
+  assert.equal(story.title, 'Ringgit reserves rise by US$7 billion');
+  assert.equal(story.place, null);
+});
+
+test('the Atom feed of the UK Foreign Office is read like RSS', () => {
+  const [position, vote, ...rest] = parseFeed(fixture('uk-fcdo.atom'), fcdo);
+  assert.equal(rest.length, 0);
+  assert.equal(position.title, 'UK Government position on US strikes on Cuba: 29 December');
+  assert.equal(position.summary, 'The UK Government has set out its position following US military strikes on Cuba on 28 December.');
+  assert.equal(position.link, 'https://www.gov.uk/government/news/uk-government-position-on-us-strikes-on-cuba-29-december');
+  assert.equal(position.publishedAt, Date.parse('2026-12-29T21:45:00Z'));
+  assert.equal('dateOnly' in position, false);
+  assert.notEqual(position.id, vote.id);
+});
+
+test('Atom entries survive several links and missing text, and unsafe ones are dropped', () => {
+  const entry = (links, rest = '') => `<entry><title type="html">A &amp;amp; B</title>${links}${rest}</entry>`;
+  const atom = (...entries) => `<feed xmlns="http://www.w3.org/2005/Atom"><title>F</title>${entries.join('')}</feed>`;
+  const own = '<link rel="alternate" type="text/html" href="https://www.gov.uk/a"/>';
+  const [story, ...rest] = parseFeed(atom(
+    entry(`<link rel="self" href="https://www.gov.uk/a.atom"/>${own}`, '<summary type="html"/><updated>soon</updated>'),
+    entry(own), entry('<link href="https://evil.example/a"/>'), entry(''),
+  ), fcdo);
+  assert.deepEqual([story.title, story.link, story.summary, story.publishedAt, rest.length], ['A & B', 'https://www.gov.uk/a', '', null, 0]);
+  assert.deepEqual(parseFeed(atom(), fcdo), []);
+});
+
+test('EU Council times are read, and its midnight stands for a day without a time', () => {
+  const [guatemala, remarks] = parseFeed(fixture('eu-council.xml'), eucouncil);
+  assert.equal(guatemala.title, 'Guatemala: Council upholds restrictive measures for another year');
+  assert.equal(guatemala.publishedAt, Date.parse('2026-12-18T13:00:00+01:00'));
+  assert.equal('dateOnly' in guatemala, false);
+  assert.deepEqual([remarks.publishedAt, remarks.dateOnly], [Date.parse('2026-12-17T12:00:00Z'), true], 'the day in Brussels, not the day before in UTC');
+});
+
+test('sanctions notices carry the day of the Federal Register issue, in winter and in summer', () => {
+  const winter = parseFeed(fixture('us-federal-register-ofac.xml'), ofac);
+  assert.deepEqual(winter.map((s) => [s.publishedAt, s.dateOnly]), [[Date.parse('2026-12-29T12:00:00Z'), true], [Date.parse('2026-12-28T12:00:00Z'), true]]);
+  assert.equal(new Set(winter.map((s) => s.id)).size, 2, 'notices often share one title');
+  assert.match(winter[0].link, /^https:\/\/www\.federalregister\.gov\/documents\/2026\/12\/29\//);
+  const [summer] = parseFeed(feed(item('Notice', 'https://www.federalregister.gov/a', 'Wed, 01 Jul 2026 04:00:00 GMT')), ofac);
+  assert.deepEqual([summer.publishedAt, summer.dateOnly], [Date.parse('2026-07-01T12:00:00Z'), true]);
 });
