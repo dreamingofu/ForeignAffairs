@@ -1,9 +1,11 @@
 import cuba from './cuba.js';
 import iran from './iran.js';
 import cubaIran from './cuba-iran.js';
+import ukraine from './ukraine.js';
+import unitedStates from './united-states.js';
 
 /** Countries with a researched profile on top of the archived Factbook text. */
-export const deepProfiles = { cuba, iran };
+export const deepProfiles = { cuba, iran, ukraine, 'united-states': unitedStates };
 /** Shared histories, keyed by both slugs in alphabetical order. */
 export const pairs = { [cubaIran.key]: cubaIran };
 export const pairKey = (a, b) => [a, b].sort().join('/');
