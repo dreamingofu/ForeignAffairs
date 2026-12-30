@@ -23,8 +23,8 @@ function folder(t) {
 }
 
 /** Runs the command as a person would. MERIDIAN_ARCHIVE is always set, so no test can reach the real archive. */
-const run = (args, { archive = '/nonexistent/news.sqlite', file = script } = {}) => new Promise((resolve) => {
-  execFile(process.execPath, [file, ...args], { env: { PATH: process.env.PATH, MERIDIAN_ARCHIVE: archive } },
+const run = (args, { archive = '/nonexistent/news.sqlite', file = script, node = [] } = {}) => new Promise((resolve) => {
+  execFile(process.execPath, [...node, file, ...args], { env: { PATH: process.env.PATH, MERIDIAN_ARCHIVE: archive } },
     (error, stdout, stderr) => resolve({ code: error?.code ?? 0, stdout, stderr }));
 });
 
@@ -69,6 +69,27 @@ test('the source is MERIDIAN_ARCHIVE unless one is named', async (t) => {
   const other = makeArchive(join(dir, 'b.sqlite'), 5);
   assert.match((await run([join(dir, 'out', '1')], { archive })).stdout, /3 articles/);
   assert.match((await run([join(dir, 'out', '2'), '--source', other], { archive })).stdout, /5 articles/);
+});
+
+test('the copy is asked for in one step, in a way that every Node version accepts', async (t) => {
+  const dir = folder(t);
+  const source = makeArchive(join(dir, 'news.sqlite'), 2000);
+  assert.ok(query(source, 'PRAGMA page_count')[0].page_count > 100, 'more than the usual step');
+  // Node 24 refuses a rate that is not positive, while Node 22 and 26 allow it. This applies the strict rule on all of them.
+  const strict = join(dir, 'strict.mjs');
+  writeFileSync(strict, `import * as sqlite from 'node:sqlite';
+    export const { DatabaseSync } = sqlite;
+    export function backup(from, path, options) {
+      if (!(options.rate > 0)) throw new RangeError('The "options.rate" argument must be a positive integer.');
+      return sqlite.backup(from, path, { ...options, progress: () => console.error('more than one step') });
+    }`);
+  const swap = join(dir, 'swap.mjs');
+  writeFileSync(swap, `import { registerHooks } from 'node:module';
+    registerHooks({ resolve: (name, context, next) => (name === 'node:sqlite' && context.parentURL.endsWith('/backup.mjs')
+      ? { url: new URL('strict.mjs', import.meta.url).href, shortCircuit: true } : next(name, context)) });`);
+  const { code, stdout, stderr } = await run([join(dir, 'out', 'copy.sqlite'), '--source', source], { node: ['--import', swap] });
+  assert.deepEqual([code, stderr], [0, '']);
+  assert.match(stdout, /2000 articles/);
 });
 
 test('a live WAL source gives what is committed, in one self-contained file', async (t) => {
