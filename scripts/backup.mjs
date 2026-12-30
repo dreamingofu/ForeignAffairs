@@ -10,6 +10,8 @@ const USAGE = `Usage: node backup.mjs NEW_FILE [--source ARCHIVE]
        node backup.mjs --check FILE
 The source is MERIDIAN_ARCHIVE, or else .data/news.sqlite in the project folder, unless --source names one.`;
 const LOCK_WAIT = 3000; // The server holds its lock for a moment only.
+// One step, because every write in between would start the copy over. This is the most Node accepts; Node 24 refuses SQLite's own -1.
+const ALL_PAGES = 2 ** 31 - 1;
 const SIDE_FILES = ['-journal', '-wal', '-shm'];
 // As server/archive.js creates it.
 const COLUMNS = JSON.stringify([
@@ -63,7 +65,7 @@ async function copy(source, path) {
   const from = new DatabaseSync(source, { readOnly: true, timeout: LOCK_WAIT });
   try {
     from.prepare('SELECT count(*) FROM sqlite_schema').get(); // `backup` alone does not say why it cannot read.
-    await backup(from, path, { rate: -1 }); // All pages in one step, because every write in between would start it over.
+    await backup(from, path, { rate: ALL_PAGES });
   } catch (error) {
     if ((error.errcode & 0xff) === 8) throw new Error('an interrupted write must be repaired first. Start Meridian with this archive once, then try again');
     throw error.errcode === 0 ? new Error('it stayed locked') : error;
