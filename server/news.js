@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { XMLParser } from 'fast-xml-parser';
+import { createArchive } from './archive.js';
 import { safeLink, sources } from '../src/data/sources.js';
 import { estimateLocation, estimateSeverity, estimateTopic, matchTerm } from '../src/lib/estimate.js';
 
@@ -81,19 +82,35 @@ function createSource(source, { fetch, now }) {
   };
 }
 
-/** Every source has its own cache, clock and failure, so one outage leaves the rest alone. */
-export function createNewsService({ fetch = globalThis.fetch, now = Date.now } = {}) {
+/**
+ * Every source has its own cache, clock and failure, so one outage leaves the rest alone.
+ * Without an `archive`, nothing is stored and the archive fields stay empty.
+ */
+export function createNewsService({ fetch = globalThis.fetch, now = Date.now, archive = null } = {}) {
   const readers = sources.map((source) => createSource(source, { fetch, now }));
+  const recorded = new Map(); // The fetch time last stored for each source, so a cached answer is not a new observation.
+
+  function withArchive(results, items) {
+    if (!archive) return { archiveItems: [], archiveSince: null, archiveError: false };
+    const fresh = results.filter(({ status }) => status.fetchedAt !== null && status.fetchedAt !== recorded.get(status.id));
+    const time = now();
+    const saved = archive.record(fresh.map((r) => ({ items: r.items, seenAt: r.status.fetchedAt })), time);
+    if (saved) for (const { status } of fresh) recorded.set(status.id, status.fetchedAt);
+    const stored = archive.read(items, time);
+    return { archiveItems: stored.items, archiveSince: stored.since, archiveError: !saved || !stored.ok };
+  }
+
   return {
     async get() {
       const results = await Promise.all(readers.map((read) => read()));
       const loaded = results.some((r) => r.status.fetchedAt !== null);
-      return { status: loaded ? 200 : 502, body: { items: results.flatMap((r) => r.items), sources: results.map((r) => r.status) } };
+      const items = results.flatMap((r) => r.items);
+      return { status: loaded ? 200 : 502, body: { items, sources: results.map((r) => r.status), ...withArchive(results, items) } };
     },
   };
 }
 
-export function newsHandler(service = createNewsService()) {
+export function newsHandler(service = createNewsService({ archive: createArchive() })) {
   return async (request, response) => {
     if (request.method !== 'GET') {
       response.writeHead(405, { Allow: 'GET' }).end();
