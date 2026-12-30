@@ -29,7 +29,11 @@ import { compareCoverage, describeWording, latencyDetail } from './lib/provenanc
 import { keepPlace, paint } from './lib/redraw.js';
 import { createMap, insetMarkup } from './map.js';
 import { buildIntelligence } from './intelligence/analysis.js';
-import { lastSuccessfulCheck, renderIntelligenceDashboard } from './intelligence/view.js';
+import { selectDevelopments, SHORT_LIST } from './intelligence/briefing-view.js';
+import { buildChanges } from './intelligence/changes.js';
+import { assessEvidence } from './intelligence/evidence.js';
+import { isCurrent, lastSuccessfulCheck, renderIntelligenceDashboard } from './intelligence/view.js';
+import { createVisits } from './intelligence/visits.js';
 
 const $ = (selector) => document.querySelector(selector);
 const LOAD_LIMIT = 30e3; // A silent server must not hold up later checks.
@@ -507,11 +511,23 @@ function renderBriefings(saved) {
   });
 }
 
+/** What changed is null in Demo and before the first answer. */
+function intelligenceChanges(data, now) {
+  const { live } = state;
+  if (state.mode !== 'live' || !live.checkedAt) return null;
+  return buildChanges(live.all, {
+    now, hours: state.intelligenceHours, sources: live.sources, archive: live.archive, previousVisit: visits.current().previous, error: live.error, current: data,
+  });
+}
+
 function renderIntelligence() {
   const { live } = state;
+  const now = Date.now();
   const data = state.mode === 'live' && live.checkedAt
-    ? buildIntelligence(live.all, { now: Date.now(), hours: state.intelligenceHours, sources: live.sources })
+    ? buildIntelligence(live.all, { now, hours: state.intelligenceHours, sources: live.sources })
     : { total: 0, publishers: 0, official: 0, lanes: { conflict: [], risk: [], diplomacy: [] }, places: [], bins: Array(12).fill(0) };
+  if (state.mode === 'live' && live.checkedAt && !live.error && live.sources.some(isCurrent)) visits.enter(now);
+  intelligenceShown = intelligenceChanges(data, now);
   const stale = live.sources.some((source) => source.stale);
   const freshness = {
     checkedAt: lastSuccessfulCheck(live.sources), // live.checkedAt also moves when a load fails.
@@ -524,13 +540,41 @@ function renderIntelligence() {
     data,
     mode: state.mode,
     hours: state.intelligenceHours,
-    now: Date.now(),
+    now,
     refreshing: live.refreshing,
     expanded: intelligenceExpanded,
     freshness,
     methodologyOpen: intelligenceMethodologyOpen,
     sourcesOpen: intelligenceSourcesOpen,
+    changes: intelligenceShown,
+    visit: visits.current(),
+    briefing: intelligenceBriefing,
+    evidence: new Map(Object.values(data.lanes).flat().map(({ story }) => [story.id, assessEvidence(story)])),
+    disclosed: intelligenceDisclosed,
+    links: new Map(live.all.map((e) => [e.id, e.link])),
   });
+}
+
+/** A refresh. It also keeps the place of a reader in "What changed", whose stories appear again in the lanes. */
+function refreshIntelligence() {
+  const page = $('#page');
+  const edge = page.getBoundingClientRect().top;
+  const reading = page.scrollTop > 0 && [...page.querySelectorAll('[data-change]')].find((el) => el.getBoundingClientRect().bottom > edge);
+  const top = reading && reading.getBoundingClientRect().top;
+  keepPlace(page, renderIntelligence);
+  const again = reading && page.querySelector(`[data-change="${CSS.escape(reading.dataset.change)}"]`);
+  if (again) page.scrollTop += again.getBoundingClientRect().top - top;
+}
+
+/** The reader's own filter. The page stays where it is, although the list above the lanes gets longer or shorter. */
+function filterDevelopments(change) {
+  const page = $('#page');
+  const top = page.scrollTop;
+  Object.assign(intelligenceBriefing, change);
+  keepPlace(page, renderIntelligence);
+  page.scrollTop = top;
+  const { shown: listed } = selectDevelopments(intelligenceShown, visits.current(), intelligenceBriefing);
+  announce(`${listed.length} ${listed.length === 1 ? 'development' : 'developments'} found`);
 }
 
 function renderLearn(openTerm) {
@@ -556,6 +600,10 @@ let listTop = 0; // Where the reader left the story list, for the way back from 
 const intelligenceExpanded = {};
 let intelligenceMethodologyOpen = false;
 let intelligenceSourcesOpen = false;
+let intelligenceShown = null; // What changed, as last drawn.
+const intelligenceBriefing = { scope: 'all', lane: '', topic: '', expanded: false };
+const intelligenceDisclosed = new Set(); // Open evidence and timelines.
+const visits = createVisits();
 
 function render() {
   const { name, id } = route();
@@ -656,7 +704,7 @@ function showLiveChange() {
   if (state.mode !== 'live') return;
   const { name } = route();
   if (name === 'briefings') keepPlace($('#page'), () => renderBriefings(false));
-  if (name === 'intelligence') keepPlace($('#page'), renderIntelligence);
+  if (name === 'intelligence') refreshIntelligence();
   if (name !== 'map' || shown !== 'world') return; // The address can change just before the view does.
   updateWorldControls();
   keepPlace($('#updates'), updateWorld);
@@ -718,6 +766,21 @@ const actions = {
     intelligenceExpanded[key] = !intelligenceExpanded[key];
     keepPlace($('#page'), renderIntelligence);
   },
+  'changes-lane': (el) => filterDevelopments({ lane: el.dataset.id === 'all' ? '' : el.dataset.id, topic: '' }),
+  'changes-topic': (el) => filterDevelopments({ topic: intelligenceBriefing.topic === el.dataset.id ? '' : el.dataset.id }),
+  'changes-scope': (el) => filterDevelopments({ scope: el.dataset.id }),
+  'changes-clear'() {
+    filterDevelopments({ scope: 'all', lane: '', topic: '' });
+    $('[data-action="changes-lane"][data-id="all"]')?.focus({ preventScroll: true }); // The pressed button is gone.
+  },
+  'changes-expanded'() {
+    filterDevelopments({ expanded: !intelligenceBriefing.expanded });
+    if (!intelligenceBriefing.expanded) { $('[data-action="changes-expanded"]')?.scrollIntoView({ block: 'nearest' }); return; }
+    // The button is now below the longer list, so focus goes to the first story that was hidden.
+    const first = document.querySelectorAll('[data-change]')[SHORT_LIST];
+    first?.querySelector('h4 a').focus({ preventScroll: true });
+    first?.scrollIntoView({ block: 'nearest' });
+  },
   save: (el) => toggleSaved(el.dataset.id),
   'watch-open': () => watch.open(),
   play: togglePlay,
@@ -767,6 +830,8 @@ document.addEventListener('toggle', (event) => {
   if (event.target.matches?.('.intel-source-freshness')) {
     intelligenceSourcesOpen = event.target.open;
   }
+  const { disclosure } = event.target.dataset ?? {};
+  if (disclosure) intelligenceDisclosed[event.target.open ? 'add' : 'delete'](disclosure);
 }, true);
 
 document.addEventListener('change', (event) => {

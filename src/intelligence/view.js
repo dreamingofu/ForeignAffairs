@@ -1,6 +1,7 @@
-import { byline, safeLink, sourceName } from '../data/sources.js';
+import { byline, sourceName } from '../data/sources.js';
 import { html, raw } from '../lib/html.js';
 import { clock, timeAgo, timelineTicks } from '../lib/events.js';
+import { count, day, evidencePanel, reports, storyKey, storySources, whatChanged } from './briefing-view.js';
 
 const HOUR = 3600e3;
 const laneConfig = [
@@ -9,11 +10,8 @@ const laneConfig = [
   ['diplomacy', 'Diplomacy', 'Negotiations, meetings and official policy reporting. Sanctions are shown in Emerging risks.'],
 ];
 
-const count = (value, one, many) => `${value} ${value === 1 ? one : many}`;
-const reports = (value) => count(value, 'report', 'reports');
 const stories = (value) => count(value, 'story', 'stories');
 
-const day = (at) => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 /** A period in the reader's own time zone. The date is repeated only when it changes. */
 const period = (from, to) => `${day(from)}, ${clock(from)} to ${day(from) === day(to) ? '' : `${day(to)}, `}${clock(to)}`;
 /** The time alone is enough for today. */
@@ -25,26 +23,9 @@ export function lastSuccessfulCheck(sources) {
   return times.length ? Math.max(...times) : null;
 }
 
-const pageKey = (href) => { const { origin, pathname } = new URL(href); return origin + pathname; };
-
-/** One entry per source, in order of coverage. Its link is the story's own where possible. */
-function storySources(story) {
-  const coverage = Array.isArray(story.coverage) ? story.coverage : [];
-  const bySource = new Map();
-  for (const item of [story, ...coverage]) {
-    const href = safeLink(item.link, item.source);
-    const entry = bySource.get(item.source) ?? { source: item.source, href, pages: new Set() };
-    entry.href ??= href;
-    if (href) entry.pages.add(pageKey(href));
-    bySource.set(item.source, entry);
-  }
-  return [...bySource.values()].map(({ source, href, pages }) => html`<li>${href
-    ? html`<a href="${href}" target="_blank" rel="noopener noreferrer">${byline(source)}</a>`
-    : byline(source)}${pages.size > 1 && `, ${reports(pages.size)}`}</li>`);
-}
-
-function laneRow(row, index) {
+function laneRow(row, index, { evidence, disclosed }) {
   const story = row.story;
+  const id = `lane-${storyKey(story)}`;
   const at = typeof row.at === 'number' ? row.at : null;
   const cues = Array.isArray(row.cues) ? row.cues : [];
   return html`<article class="intel-row ${index === 0 ? 'is-lead' : ''}">
@@ -53,10 +34,11 @@ function laneRow(row, index) {
       ${row.place && html`<span>${row.place}</span>`}
       ${at && html`<time data-time="${at}" datetime="${new Date(at).toISOString()}" title="${day(at)}, ${clock(at)}">${timeAgo(at, Date.now())}</time>`}
     </p>
-    <h3><a href="#/story/${story.id}">${story.title}</a></h3>
+    <h3><a href="#/story/${story.id}" data-id="${id}">${story.title}</a></h3>
     <p class="intel-rationale">${row.reason}</p>
     ${cues.length > 0 && html`<ul class="intel-cues" aria-label="Attribution and wording cues">${cues.map((cue) => html`<li>${cue.label}</li>`)}</ul>`}
-    <ul class="intel-original" aria-label="Sources">${storySources(story)}${story.archived && html`<li>Previously collected</li>`}</ul>
+    <ul class="intel-original" aria-label="Sources">${storySources(story, id)}${story.archived && html`<li>Previously collected</li>`}</ul>
+    ${evidencePanel(evidence.get(story.id), { story, place: 'lane', disclosed })}
   </article>`;
 }
 
@@ -77,7 +59,7 @@ function histogram(data, hours, now) {
 }
 
 /** Only these sources are counted: the analysis leaves out stale and silent ones. */
-const isCurrent = (source) => !source.stale && Number.isFinite(source.fetchedAt);
+export const isCurrent = (source) => !source.stale && Number.isFinite(source.fetchedAt);
 
 /** What is wrong and what it means for the page. */
 function outageText({ error, sources, checkedAt, usable }) {
@@ -108,6 +90,12 @@ export function renderIntelligenceDashboard({
   freshness = null,
   methodologyOpen = false,
   sourcesOpen = false,
+  changes = null,
+  visit = null,
+  briefing = {},
+  evidence = new Map(),
+  disclosed = new Set(),
+  links = new Map(),
 }) {
   const clean = data && typeof data === 'object' ? data : { total: 0, publishers: 0, official: 0, lanes: {}, places: [], bins: [] };
   const lanes = clean.lanes ?? {};
@@ -164,6 +152,8 @@ export function renderIntelligenceDashboard({
 
     ${liveEmpty && html`<p class="intel-empty" role="status">No matched reports in the last ${hours} hours${outage ? ' from the sources that answered' : ''}.</p>`}
 
+    ${!loading && whatChanged({ data: clean, changes, visit, hours, now, isLive, observed, briefing, evidence, disclosed, links })}
+
     <section class="intel-overview" aria-label="Coverage overview">
       ${stat(clean.total, 'Distinct stories')}
       ${stat(clean.publishers, 'Publishers')}
@@ -192,7 +182,7 @@ export function renderIntelligenceDashboard({
             <p>${subtitle}</p>
           </header>
           ${visible.length
-            ? html`<div class="intel-lane-rows">${visible.map(laneRow)}</div>`
+            ? html`<div class="intel-lane-rows">${visible.map((row, index) => laneRow(row, index, { evidence, disclosed }))}</div>`
             : html`<p class="intel-empty-lane">${observed ? 'No matched reports' : isLive ? 'Not available' : 'Live mode only'}</p>`}
           ${rows.length > 3 && html`<button type="button" class="intel-more" data-action="intelligence-expanded" data-intelligence-expanded="${key}" data-id="${key}" aria-expanded="${open ? 'true' : 'false'}">${open ? 'Show less' : 'Show more'}</button>`}
         </article>`;
