@@ -61,9 +61,32 @@ const DRILL_OR_AFTERMATH = wholeWords([
 const NON_EVENT_SEVERITY = /drill or simulation|court case, a sentence or a funeral|background, opinion or fact-checking/i;
 
 // Extract the main action clause before subordinate background phrases ("after US strikes", "over US air strikes").
-const BACKGROUND_CLAUSE = /\s+\b(?:after|following|over|against|amid|since|tras|despu[ée]s de|en medio de)\b[\s\S]*$/iu;
+const BACKGROUND_CLAUSE = /\s+\b(?:after|following|over|(?<!attacks? )against|amid|since|tras|despu[ée]s de|en medio de)\b[\s\S]*$/iu;
 function mainClauseForConflict(text) {
   return text.replace(BACKGROUND_CLAUSE, '').trim();
+}
+
+// A bare "attack" is often a crime, a cyberattack or criticism. It counts only when one country's attack on another kills people.
+const PEOPLE = '(?:\\d[\\d.,]*|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozens|scores|hundreds|thousands|several|many|people|civilians|soldiers|children|un[oa]?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|decenas|cientos|varios|civiles|personas)';
+const DEATHS = wholeWords([
+  `(?<!(?:could|may|might|would|will|to) )kill(?:s|ed|ing)? (?:(?:at least|more than|about|around|nearly|up to) )?${PEOPLE}`,
+  `(?<!(?:no|not) )${PEOPLE} (?:(?:people|civilians|soldiers|children|personas|civiles) )?(?:dead|killed|muert[oa]s)`,
+  `mata[n]? (?:al menos )?(?:a )?(?:al menos )?${PEOPLE}`,
+].join('|'));
+const NOT_MILITARY = wholeWords('knife|stabb\\p{L}*|gunm[ae]n|shooter|suspects?|teenager|tourists?|migrants?|dissidents?|hackers?|ransomware|cyber-?attacks?|cuchillo|ciberataques?');
+const ATTACK_EN = /(?<![\p{L}\d-])(?:(?:new|fresh|overnight|latest|massive|major|large-scale|mass|deadly|combined|military|air|aerial|rocket|ground|naval) )*attack(?:s|ed)?(?: on| against)? /giu;
+const ATTACK_ES = /(?<![\p{L}\d-])ataques? (?:(?:nuevos?|masivos?|nocturnos?) )*(\p{L}+) (?:a|contra|sobre|en) /giu;
+
+function isDeadlyAttackOnCountry(text) {
+  if (!DEATHS.test(text) || NOT_MILITARY.test(text)) return false;
+  // The full text goes along only to settle the language.
+  const named = (part) => countriesIn(part, text, directory).filter((c) => c.from === 'headline');
+  const target = (match) => named(text.slice(match.index + match[0].length).split(' ').slice(0, 4).join(' '))[0]?.country.slug;
+  const between = (attacker, match) => Boolean(attacker && target(match) && attacker !== target(match));
+  return [...text.matchAll(ATTACK_EN)].some((match) => {
+    const head = text.slice(0, match.index).trimEnd().split(' ').slice(-3).join(' ');
+    return between(named(head).find((c) => head.endsWith(c.word))?.country.slug, match);
+  }) || [...text.matchAll(ATTACK_ES)].some((match) => between(named(match[1])[0]?.country.slug, match));
 }
 
 // Lane 1: conflict (specific armed action or intensification in the main clause).
@@ -108,7 +131,21 @@ const CONFLICT_RULES = [
       'ataca[n]? (?:un |el |la )?(?:astillero|puerto|base|ciudad|capital|planta|buque|convoy)',
     ].join('|')),
   },
+  {
+    reason: 'describes deadly armed action against a country',
+    skipIf: (text) => !isDeadlyAttackOnCountry(text),
+    pattern: wholeWords('attack(?:s|ed)?|ataques?'),
+  },
 ];
+
+// Armed forces on the move. Relief work, withdrawals and "sends a message to troops" are not deployments.
+const FORCES = 'troops|soldiers|paratroopers|warships?|naval (?:ships|vessels)|(?:aircraft )?carrier(?: strike)? group|aircraft carriers?|fighter jets|warplanes|air defen[cs]e (?:systems?|batter(?:y|ies)|units?)|missile (?:launchers|systems|batteries)';
+const FORCE_GAP = '(?:(?:tens|hundreds|thousands|dozens|scores) of )?(?:(?!(?:to|for|with|of|from|by|in|on|and|aid|police|task|civil(?:ian)?|volunteer|security|medical|work|labou?r)(?![\\p{L}\\d]))[\\p{L}\\d.,’\'-]+ ){0,3}';
+// "Tanks" and "forces" also have civilian meanings, so tanks take only military or neutral words before them.
+const TANKS = '(?<!(?<![\\p{L}\\d])(?:water|transit|utility|fuel|gas|oxygen|hospital|sewage)(?![\\p{L}\\d])[^.;]*)(?:(?:\\d[\\d.,]*|more|new|its|dozens of|battle|main|heavy|army|military|armou?red|leopard|abrams|challenger|\\p{L}+(?:ian|ish|ese)) ){0,3}tanks(?! of)';
+const MOVED = `(?:${FORCE_GAP}(?:${FORCES}|forces(?= (?:to|into|near|along|toward|towards|on|across|in|at|from)(?![\\p{L}\\d])|[,.;]|$))|${TANKS})`;
+const RULED_OUT = '(?! (?:to(?: [\\p{L}-]+){1,3} )?(?:(?:is|are|was|were|has been|have been) )?ruled out)';
+const RELIEF_WORK = wholeWords('floods?|flooding|earthquake|wildfires?|hurricane|storms?|rescue|relief|parade|inundaci\\p{L}*|terremoto|incendios?|hurac[áa]n|rescate|desfile');
 
 // Lane 2: risk (emerging geopolitical risk, threats, warnings, sanctions, chokepoints, airspace/NATO, nuclear).
 const RISK_RULES = [
@@ -146,6 +183,17 @@ const RISK_RULES = [
     ].join('|')),
   },
   {
+    reason: 'mentions a military deployment or movement',
+    skipIf: (text) => RELIEF_WORK.test(text) || BUSINESS_OR_LOCAL.test(text),
+    pattern: wholeWords([
+      `(?<!refus\\p{L}* to )(?:re)?deploy(?:s|ed|ing)? (?:${MOVED}|${FORCE_GAP}(?:missiles|jets|carrier))`,
+      `(?<!refus\\p{L}* to )(?:sends?|sending|sent|mov(?:es?|ed|ing)|mass(?:es|ed|ing)|dispatch(?:es|ed|ing)?|reposition(?:s|ed|ing)?) ${MOVED}(?! home)`,
+      `(?:(?:troop|military|naval) (?:deployments?|movements?|build-?ups?)|deployment of ${FORCE_GAP}(?:${FORCES}|missiles))${RULED_OUT}|(?:${FORCES}) (?:arrives?|deployed|massed|massing|gather)`,
+      '(?:despliega|env[íi]a|mueve|moviliza|traslada)[n]? (?:(?!(?:a|al|para|con|de)(?![\\p{L}\\d]))[\\p{L}\\d.,-]+ ){0,3}(?:tropas|soldados|buques|portaaviones|cazas|tanques(?! de (?!guerra|combate))|misiles|sistemas de defensa a[ée]rea)',
+      'despliegue (?:de (?:[\\d.]+ )?(?:tropas|soldados)|militar|naval)|tropas (?:desplegadas|enviadas)',
+    ].join('|')),
+  },
+  {
     reason: 'warns of a military or security threat',
     skipIf: (text) => LABOR_CONTEXT.test(text),
     pattern: wholeWords([
@@ -153,9 +201,9 @@ const RISK_RULES = [
       'warns? (?:of |about )?(?:possible |potential |imminent |fresh )?(?:air ?|missile |drone |military |naval |cross-border )?(?:strikes?|attacks?)',
       'warns?[\\s\\S]{0,70}(?:threaten(?:s|ing)? (?:regional |global |international )?security|planning (?:a |an )?(?:significant |major )?(?:[\\p{L}’\']+ ){0,3}(?:missile |drone )?attack|could strike|retaliation|war\\b)',
       'threatens? (?:to )?(?:strike|attack|retaliate|invade|blockade|close|respond)',
-      'mobili[sz](?:es?|ed|ation)|high alert|deploys? (?:troops|warships|missiles|jets|carrier)',
+      'mobili[sz](?:es?|ed|ation)|high alert',
       'amenazas? (?:militar(?:es)?|nucleares?|de ataque|de misiles)|advierte (?:de |sobre )?(?:posibles? )?(?:ataques?|guerra|represalias?)',
-      'amenaza con (?:atacar|responder|represalias?|bloquear|cerrar)|movilizaci[óo]n|despliega[n]? (?:tropas|buques|misiles)|alerta m[áa]xima',
+      'amenaza con (?:atacar|responder|represalias?|bloquear|cerrar)|movilizaci[óo]n|alerta m[áa]xima',
     ].join('|')),
   },
   {
@@ -271,7 +319,7 @@ const NEGATED = {
   conflict: NOT_HAPPENING,
   diplomacy: NOT_HAPPENING,
   // Talks that end "without a ceasefire" are a setback, but "without sanctions" means there are none.
-  risk: before(`${DENIED_BEFORE}|(?:without|with no|sin|(?<!not |n[’']t |never )(?:rul(?:es|ed) out|averts?|averted)|(?<!no )descarta[n]?)${gap(3, NOT_ABOUT_IT)}`),
+  risk: before(`${DENIED_BEFORE}|(?:without|with no|sin|(?<!not |n[’']t |never |yet )(?:rul(?:es|ed) out|(?<!to )rule out|averts?|averted)|(?<!no )descarta[n]?)${gap(3, NOT_ABOUT_IT)}`),
 };
 const NEGATED_AFTER = new RegExp(`^(?: (?:on|with|for|between|of|against|in|con|contra|entre|de|a|en|sobre)(?: ${WORD}){1,4}?)?(?:${[
   '(?: (?:is|are|was|were|has|have|had|been|be))*(?: (?:not|never)|(?<=\\p{L})n[’\']t)(?: (?:yet|been|being|currently|be))* (?:in (?:place|force|effect)|under ?way|planned|scheduled|imposed|signed|happening|taking place|held|started|begun)',

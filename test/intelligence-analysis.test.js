@@ -420,3 +420,93 @@ test('does not report negated armed action as conflict but keeps genuine reports
   ];
   assert.deepEqual(rows.map(([t, s]) => [t, s, classifySignal(t, s)?.lane ?? null]), rows);
 });
+
+test('covers military deployments and movements without relief work, refusals or withdrawals', () => {
+  const rows = [
+    ['US deploys troops to Poland', 'risk'],
+    ['US deploys 2,000 troops to Poland', 'risk'],
+    ['China sends warships near Taiwan', 'risk'],
+    ['Russia moves troops to Ukrainian border', 'risk'],
+    ['US sends aircraft carrier to Middle East', 'risk'],
+    ['Troop deployment to Baltic states announced', 'risk'],
+    ['Russia masses forces on border', 'risk'],
+    ['Warships arrive in Red Sea', 'risk'],
+    ['Rusia envía tropas a la frontera', 'risk'],
+    ['EE UU despliega un portaaviones en el Caribe', 'risk'],
+    ['No troops deployed to border', null],
+    ['US denies deploying troops to Venezuela', null],
+    ['Poland refuses to send troops to Ukraine', null],
+    ['Israeli troops withdraw from southern Lebanon', null],
+    ['Army deploys soldiers to help flood victims', null],
+    ['President sends message to troops', null],
+    ['US sends troops home', null],
+    ['US deploys aid workers to Sudan', null],
+    ['Company deploys new software', null],
+  ];
+  assert.deepEqual(lanesOf(rows.map(([title]) => [title])), rows);
+  assert.equal(classifySignal('US deploys troops to Poland').reason, 'Headline mentions a military deployment or movement');
+});
+
+test('separates military deployments from civilian tanks, civilian forces and ruled-out plans', () => {
+  const rows = [
+    ['Trump orders deployment of 8,000 troops to foreign bases', 'risk'],
+    ['Moscow deploys air defense systems to border', 'risk'],
+    ['Russia deploys thousands of troops to border', 'risk'],
+    ['India moves tanks to border', 'risk'],
+    ['Germany sends 18 Leopard tanks to Ukraine', 'risk'],
+    ['US moves forces into Gulf', 'risk'],
+    ['Officials do not rule out military deployments', 'risk'],
+    ['Officials refuse to rule out military deployments', 'risk'],
+    ['Rusia despliega sistemas de defensa aérea en la frontera', 'risk'],
+    ['Rusia envía tanques de guerra a la frontera', 'risk'],
+    ['EE UU anuncia despliegue de 8.000 tropas en Europa', 'risk'],
+    ['US has not yet ruled out sanctions', 'risk'],
+    ['Government sends water tanks to villages', null],
+    ['Transit authority sends replacement tanks to region', null],
+    ['Water authority sends tanks to villages', null],
+    ['Hospital sends tanks of oxygen to clinics', null],
+    ['Gobierno envía tanques de agua a pueblos', null],
+    ['City sends police forces to stadium', null],
+    ['Budget move forces minister to resign', null],
+    ['Officials rule out military deployments', null],
+    ['Minister rules out deployment of troops', null],
+    ['Deployment of troops ruled out by minister', null],
+    ['Military deployment is ruled out', null],
+  ];
+  assert.deepEqual(lanesOf(rows.map(([title]) => [title])), rows);
+});
+
+test('treats a deadly attack by one country on another as conflict, not as its background', () => {
+  const title = 'Russian attacks on Ukraine kill at least one, trap miners underground';
+  const summary = 'Russian attacks cause power cuts in Kyiv, nine other regions, hours before a New Year ceasefire is set to take effect.';
+  assert.deepEqual(classifySignal(title, summary), {
+    lane: 'conflict', from: 'Headline', reason: 'Headline describes deadly armed action against a country',
+  });
+  const rows = [
+    ['Pakistani attack on Indian village kills three civilians', 'conflict'],
+    ['Three killed in overnight Israeli attacks on Lebanon', 'conflict'],
+    ['Ethiopia attacks Eritrea, killing dozens', 'conflict'],
+    ['Russian attacks against Ukraine leave 12 dead hours before ceasefire', 'conflict'],
+    ['Ataques rusos contra Ucrania dejan tres muertos antes de la tregua', 'conflict'],
+    // Negated, denied or only possible.
+    ['No Russian attacks on Ukraine killed anyone overnight', null],
+    ['No one killed in Russian attacks on Ukraine', null],
+    ['Russian attacks on Ukraine kill no one', null],
+    ['Russia denies its attacks on Ukraine killed three', null],
+    ['Russian attack on Ukraine could kill thousands', null],
+    // Commentary and past events.
+    ['Opinion: Russian attacks on Ukraine kill three and shame us all', null],
+    ['Why Russian attacks on Ukraine kill dozens every week', null],
+    ['Ten years after Russian attacks on Ukraine killed three, families reflect', null],
+    // Not military, or not deaths.
+    ['Russian cyber attacks on Ukraine kill two servers', null],
+    ['Russian verbal attacks on Ukraine kill hopes of progress', null],
+    ['Russian attacks on Ukraine kill hopes of progress', null],
+    ['Afghan man attacks German police, killing one', null],
+    ['Afghan knife attack on German market kills two', null],
+    ['Shark attack in Australia kills one', null],
+    ['Market attack in Germany kills five', null],
+    ['US attacks Chinese trade record', null],
+  ];
+  assert.deepEqual(lanesOf(rows.map(([t]) => [t])), rows);
+});
