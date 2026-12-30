@@ -123,7 +123,15 @@ After opting in and syncing settings, **Send test alert** sends one generic test
 
 The **Intelligence** link opens a Live editorial dashboard for 6, 24 or 48 hour publication windows. It ranks grouped reports into conflict escalation, emerging risks and diplomacy, and shows coverage counts, **Coverage by publication time**, and top place estimates. It is a reporting monitor. A demo mode label remains visible and points back to Live.
 
-The view lists each lane in rank order and links both to the Meridian story guide and safe publisher originals. The compact methodology explains grouping, severity estimates, official-source accounts and attribution wording cues. Source outages and stale data stay visible. It reports selected coverage, not confirmed incidents or changes over time.
+The view lists each lane in rank order and links both to the Meridian story guide and safe publisher originals. The compact methodology explains grouping, severity estimates, official-source accounts and attribution wording cues. Source outages and stale data stay visible. It reports selected coverage, not confirmed incidents.
+
+**What changed**, at the top, has three parts.
+
+- **Coverage** compares the number of stories, in total and per lane, with the previous window of the same length. When that window is not fully recorded, the view says why and shows no difference. These are counts of stories, so a rise does not show escalation.
+- **Developments** lists every selected story, newest first, with its original links. Choose a lane or a topic, such as Military activity or Sanctions, to narrow the list. **Clear filters** returns to everything. If related reports are known, **Timeline** opens them from first to latest.
+- **Since last visit** marks and filters stories published after you last opened Live Intelligence in this browser. That time stays in the browser's local storage and is never sent to the server. A visit lasts until the page is reloaded or closed, so refreshing headlines, switching to Demo or reading a story does not reset it, and neither does a failed load. A report that reached its feed late can have an earlier publication time and then counts as already published. The first visit has nothing to compare with, and a browser that blocks storage cannot mark new reports. The page says so in both cases.
+
+Each story shows a short **source assessment**. Open it for the reasons, any points to check, such as repeated headlines, disputed wording or conflicting figures, and links to the official and publisher accounts, listed separately. It describes who reports a story and how, not whether it is true.
 
 ## Country Intelligence
 
@@ -151,6 +159,7 @@ uv run --with numpy --with pillow --with scipy scripts/bake_maps.py hormuz   # o
 - `src/main.js`: state, routes and page rendering
 - `src/map.js`: Leaflet map, layers, pins and guided tours
 - `src/context`: background for live guides, section bar and archive handling
+- `src/intelligence`: lanes, what changed, source assessments and the last visit
 - `src/countries`: Country Intelligence pages and researched histories
 - `src/lib`: tested logic (filters, estimates, coverage grouping, geometry, escaping)
 - `src/data`: stories, glossary, place list, news sources
