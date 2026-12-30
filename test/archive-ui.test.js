@@ -80,6 +80,8 @@ test('the summary states real coverage and says when the window reaches further 
   const archive = takeArchive(undefined, { archiveItems: [item('b')], archiveSince: now - 10 * HOUR });
   assert.match(archiveSummary(archive, { now, hours: 24 }), /1 earlier headline\b/);
   assert.match(archiveSummary(archive, { now, hours: 24 }), /Earliest retained report seen .*gaps are possible/);
+  assert.match(archiveSummary(archive, { now, hours: 24 }), /only while its server is running/);
+  assert.doesNotMatch(archiveSummary(archive, { now, hours: 24 }), /while Live is open/);
   assert.match(archiveSummary(archive, { now, hours: 24 }), /reaches further back/);
   assert.doesNotMatch(archiveSummary(archive, { now, hours: 6 }), /reaches further back/);
 });

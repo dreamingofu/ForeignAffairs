@@ -18,10 +18,13 @@ import { mergeLive, publisherCount, toStories } from './lib/coverage.js';
 import { explainSeverity } from './lib/estimate.js';
 import { clock, filterEvents, timeAgo, timelineLabel, timelineTicks, withLeadFirst } from './lib/events.js';
 import { html, raw } from './lib/html.js';
+import { liveMessage } from './lib/live-message.js';
+import { createLiveUpdates } from './lib/live-updates.js';
+import { keepPlace, paint } from './lib/redraw.js';
 import { createMap, insetMarkup } from './map.js';
 
 const $ = (selector) => document.querySelector(selector);
-const REFRESH = 5 * 60e3;
+const LOAD_LIMIT = 30e3; // A silent server must not hold up later checks.
 const HOUR = 3600e3;
 const WINDOWS = [[6, '6 hours'], [24, '24 hours'], [72, '3 days'], [168, '7 days']];
 const SEVERITY = { high: 'High', medium: 'Medium', low: 'Low' };
@@ -36,7 +39,7 @@ const state = {
   hours: 24, topic: '', severity: '', query: '', position: 1, playing: false, tour: -1, satellite: false,
   saved: store.read('meridian-saved', []),
   // `items` is the current feed. `all` adds the archive, for the timeline, search and old links.
-  live: { items: [], all: [], archive: takeArchive(), sources: [], checkedAt: null, error: null, loading: false },
+  live: { items: [], all: [], archive: takeArchive(), sources: [], checkedAt: null, error: null, refreshing: false },
 };
 
 const allEvents = () => (state.mode === 'live' ? state.live.all : demoEvents);
@@ -160,14 +163,30 @@ function visibleEvents() {
 
 const options = (list, current) => list.map(([value, label]) => html`<option value="${value}" ${String(value) === String(current) ? raw('selected') : ''}>${label}</option>`);
 
-function renderWorldControls() {
+function topicOptions() {
   const topics = [...new Set([...allEvents().map((e) => e.topic), state.topic].filter(Boolean))].sort();
+  return [['', 'All topics'], ...topics.map((t) => [t, t])];
+}
+
+/** Brings the controls up to date in place, so an open menu, a drag or playback carries on. */
+function updateWorldControls() {
+  const select = $('[data-filter="topic"]');
+  const topics = topicOptions();
+  if (select !== document.activeElement && [...select.options].map((o) => o.value).join() !== topics.map(([value]) => value).join()) {
+    select.innerHTML = html`${options(topics, state.topic)}`;
+  }
+  const ticks = timelineTicks(Date.now(), state.hours);
+  document.querySelectorAll('.track li span').forEach((el, i) => { el.textContent = ticks[i]; });
+  updateTimeline();
+}
+
+function renderWorldControls() {
   const windowName = WINDOWS.find(([h]) => h === state.hours)[1];
   const ticks = timelineTicks(Date.now(), state.hours);
   $('#controls').innerHTML = html`
     <div class="filters">
       <select data-filter="hours" aria-label="Time window">${options(WINDOWS, state.hours)}</select>
-      <select data-filter="topic" aria-label="Topic">${options([['', 'All topics'], ...topics.map((t) => [t, t])], state.topic)}</select>
+      <select data-filter="topic" aria-label="Topic">${options(topicOptions(), state.topic)}</select>
       <select data-filter="severity" aria-label="Severity">${options([['', 'Severity'], ...Object.entries(SEVERITY)], state.severity)}</select>
     </div>
     <div class="zoom"><button data-action="zoom-in" aria-label="Zoom in">+</button><button data-action="zoom-out" aria-label="Zoom out">−</button></div>
@@ -208,17 +227,11 @@ function sourceStatus(source) {
 function liveStatus() {
   const { live } = state;
   const loaded = live.sources.filter((s) => s.fetchedAt !== null);
-  const failed = live.sources.filter((s) => s.error);
-  let message;
-  if (live.error && loaded.length) message = 'Could not refresh. Showing the last headlines received.';
-  else if (live.error || (live.sources.length && !loaded.length)) message = 'Live headlines are unavailable. Check your connection, then refresh.';
-  else if (!live.sources.length) message = 'Loading headlines…';
-  else if (failed.length) message = `${failed.length} of ${live.sources.length} sources could not refresh.`;
-  else message = `Updated ${clock(Math.max(...loaded.map((s) => s.fetchedAt)))}. Checks every 5 minutes.`;
+  const failed = live.sources.some((s) => s.error);
   const archive = loaded.length + live.archive.items.length > 0 && html`<p class="fine archive-status">${archiveSummary(live.archive, { now: Date.now(), hours: state.hours, count: live.all.length - live.items.length })} The timeline plays headlines back by publication time.</p>`;
   const open = Boolean($('.archive-note[open]')); // Redrawn on every refresh, so an open note stays open.
-  return html`<div class="source ${live.error || failed.length ? 'problem' : ''}">
-    <p class="source-now">${message} <button data-action="refresh" ${live.loading ? raw('disabled') : ''}>${live.loading ? 'Refreshing…' : 'Refresh'}</button></p>
+  return html`<div class="source ${live.error || failed ? 'problem' : ''}">
+    <p class="source-now">${liveMessage(live, updates.connection)} <button data-action="refresh" ${live.refreshing ? raw('aria-disabled="true"') : ''}>${live.refreshing ? 'Refreshing…' : 'Refresh'}</button></p>
     <ul class="fine" aria-label="Sources and when each was last received">${sources.map(sourceStatus)}</ul>
     <p class="fine">Places, severity and grouping are keyword estimates by Meridian, not the publishers’. Nothing here has been checked by Meridian.</p>
     ${archive && (live.archive.error || !live.archive.supported ? archive : html`<details class="archive-note" ${raw(open ? 'open' : '')}><summary>Timeline and archive</summary>${archive}</details>`)}
@@ -242,10 +255,10 @@ function renderUpdates(events) {
   // Archived stories get their own heading, so they are not read as new.
   const { current, archived } = splitStories(rest);
   const older = live && !replay;
-  $('#updates').innerHTML = html`
-    <div class="updates-head"><h1>${!live ? 'Latest updates' : replay ? 'Earlier headlines' : lead?.archived ? 'Archived headlines' : 'Live updates'}</h1>${!live && html`<span class="tag">Illustrative stories</span>`}</div>
-    ${live && liveStatus()}
-    ${lead ? html`
+  paint($('#updates'), {
+    head: html`<div class="updates-head"><h1>${!live ? 'Latest updates' : replay ? 'Earlier headlines' : lead?.archived ? 'Archived headlines' : 'Live updates'}</h1>${!live && html`<span class="tag">Illustrative stories</span>`}</div>`,
+    status: live && liveStatus(),
+    stories: html`${lead ? html`
       <article class="lead-story">
         <p class="severity">${severityDot(lead)}<strong>${SEVERITY[lead.severity]}${live && ' (estimated)'}</strong> <span class="meta">· ${live && `${publisher(lead)} · `}${time(lead)}</span></p>
         ${lead.image && html`<a class="crop" href="#/story/${lead.id}" tabindex="-1" aria-hidden="true"><img class="${lead.photo ? '' : 'relief'}" src="${lead.photo ?? lead.image}" alt="" /></a>`}
@@ -257,7 +270,8 @@ function renderUpdates(events) {
       ${(older ? current : rest).map(storyRow)}
       ${older && archived.length > 0 && html`${!lead.archived && html`<h2 class="label-heading archive-heading">From the archive</h2>`}${archived.map(storyRow)}`}`
     : total > 0 ? html`<div class="empty"><p>No stories match this view.</p><button data-action="reset">Clear filters</button></div>`
-    : !live && html`<p>No stories yet.</p>`}`;
+    : !live && html`<p>No stories yet.</p>`}`,
+  });
 }
 
 function updateWorld() {
@@ -379,17 +393,18 @@ function showTour(step) {
 function renderBriefings(saved) {
   const events = saved ? state.saved : withLeadFirst(toStories(state.mode === 'live' ? state.live.items : demoEvents));
   const live = state.mode === 'live';
-  $('#page').innerHTML = html`
-    <h1 tabindex="-1">${saved ? 'Saved stories' : 'Briefings'}</h1>
-    <p class="intro">${saved ? 'Stories you saved on this device.' : live ? `Current headlines from ${inWords.format(sources.map((s) => s.name))}.` : 'Illustrative stories, each paired with a field guide.'}</p>
-    ${!saved && live && liveStatus()}
-    ${events.length ? html`<div class="briefings">${events.map((e) => html`<article>
+  paint($('#page'), {
+    head: html`<h1 tabindex="-1">${saved ? 'Saved stories' : 'Briefings'}</h1>
+    <p class="intro">${saved ? 'Stories you saved on this device.' : live ? `Current headlines from ${inWords.format(sources.map((s) => s.name))}.` : 'Illustrative stories, each paired with a field guide.'}</p>`,
+    status: !saved && live && liveStatus(),
+    stories: html`${events.length ? html`<div class="briefings">${events.map((e) => html`<article>
       <p class="severity">${severityDot(e)}<strong>${e.topic}</strong> <span class="meta">· ${publisher(e)} · ${time(e)}</span>${saveButton(e)}</p>
       <h2><a href="#/story/${e.id}">${e.title}</a></h2><p>${e.summary}</p>
       ${isLive(e) && html`<p class="fine">${SEVERITY[e.severity]} severity (estimated) · ${placeNote(e)}</p>${originals(e)}`}
       ${glossary[e.term] && html`<p class="fine">Key term: <a href="#/glossary/${e.term}">${glossary[e.term].term}</a></p>`}
     </article>`)}</div>`
-    : saved ? html`<p>Nothing saved yet. Open a story and choose the bookmark to keep it here.</p>` : ''}`;
+    : saved ? html`<p>Nothing saved yet. Open a story and choose the bookmark to keep it here.</p>` : ''}`,
+  });
 }
 
 function renderLearn(openTerm) {
@@ -417,7 +432,7 @@ function render() {
   const { name, id } = route();
   let event = name === 'story' ? findEvent(id) : null;
   const waiting = name === 'story' && !event && id.startsWith('live-') && !state.live.checkedAt;
-  if (name === 'story' && !event && !waiting) { location.replace('#/'); announce('That story is no longer in the feed.'); return; }
+  if (name === 'story' && !event && !waiting) { location.replace('#/'); announce(state.live.error ? 'That story could not be loaded.' : 'That story is no longer in the feed.'); return; }
   const view = name === 'story' ? 'guide' : name === 'map' ? 'world' : 'pages';
   const first = shown === null;
   stopPlaying();
@@ -456,13 +471,14 @@ function render() {
 
 /* ---------- Live news ---------- */
 
-async function refreshLive() {
+const updates = createLiveUpdates({ url: '/api/news/stream', load: loadLive, onConnection: showLiveChange });
+/** Live news is followed only while it can be seen. */
+const followLive = () => updates.set(state.mode === 'live' && !document.hidden);
+
+async function loadLive() {
   const { live } = state;
-  if (live.loading) return;
-  live.loading = true;
-  showLiveChange();
   try {
-    const response = await fetch('/api/news');
+    const response = await fetch('/api/news', { signal: AbortSignal.timeout(LOAD_LIMIT) });
     const data = await response.json();
     const archive = takeArchive(live.archive, data);
     Object.assign(live, mergeLive(live, data), { error: null, archive });
@@ -470,22 +486,31 @@ async function refreshLive() {
   } catch {
     live.error = 'The local Meridian server did not answer.';
   }
-  live.loading = false;
   live.checkedAt = Date.now();
   if (route().name === 'story' && !$('#guide h1')) render();
   showLiveChange();
+}
+
+/** The reader's own refresh. Only this one shows that it is working. */
+async function refreshNow() {
+  const { live } = state;
+  if (live.refreshing) return;
+  live.refreshing = true;
+  showLiveChange();
+  await updates.refresh();
+  live.refreshing = false;
+  showLiveChange();
+  if (state.mode === 'live') announce(liveMessage(live, updates.connection));
 }
 
 /** Redraws only what live data affects, so an open guide or filter menu is left alone. */
 function showLiveChange() {
   if (state.mode !== 'live') return;
   const { name } = route();
-  if (name === 'briefings') renderBriefings(false);
-  if (name !== 'map') return;
-  const scroll = $('#updates').scrollTop;
-  if (!$('#controls').contains(document.activeElement)) renderWorldControls();
-  updateWorld();
-  $('#updates').scrollTop = scroll;
+  if (name === 'briefings') keepPlace($('#page'), () => renderBriefings(false));
+  if (name !== 'map' || shown !== 'world') return; // The address can change just before the view does.
+  updateWorldControls();
+  keepPlace($('#updates'), updateWorld);
 }
 
 function setMode(mode) {
@@ -493,7 +518,7 @@ function setMode(mode) {
   Object.assign(state, { mode, topic: '', severity: '', position: 1 });
   listTop = 0;
   store.write('meridian-mode', mode);
-  if (mode === 'live') refreshLive();
+  followLive();
   if (['map', 'briefings'].includes(route().name)) render();
   else location.hash = '#/';
   $(`[data-mode="${mode}"]`)?.focus();
@@ -540,7 +565,7 @@ const actions = {
   mode: (el) => setMode(el.dataset.mode),
   save: (el) => toggleSaved(el.dataset.id),
   play: togglePlay,
-  refresh: refreshLive,
+  refresh: refreshNow,
   jump: (el) => jumps?.to(el.dataset.jump),
   'jump-back': () => jumps?.back(),
   'context-reload': () => loadContext(findEvent(route().id)),
@@ -631,10 +656,9 @@ setInterval(() => {
   const now = Date.now();
   document.querySelectorAll('[data-time]').forEach((el) => { el.textContent = timeAgo(el.dataset.time ? Number(el.dataset.time) : null, now); });
 }, 30e3);
-setInterval(() => { if (state.mode === 'live' && !document.hidden) refreshLive(); }, REFRESH);
-document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && state.mode === 'live' && Date.now() - (state.live.checkedAt ?? 0) > REFRESH) refreshLive();
-});
+document.addEventListener('visibilitychange', followLive);
+addEventListener('online', updates.retry);
 
 render();
-if (state.mode === 'live' || route().id.startsWith('live-')) refreshLive();
+followLive();
+if (state.mode !== 'live' && route().id.startsWith('live-')) updates.refresh(); // A link to a live story, opened from Demo.

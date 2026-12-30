@@ -46,5 +46,5 @@ export function archiveSummary({ items, since, error, supported }, { now, hours,
   const held = `${count} earlier ${count === 1 ? 'headline' : 'headlines'}`;
   const from = since === null ? 'Nothing is retained yet.' : `Earliest retained report seen ${timelineLabel(since, 48)}.`;
   const short = since === null || since > now - hours * HOUR ? ' This time window reaches further back than that.' : '';
-  return `${error ? 'The archive could not be refreshed. ' : ''}Archive: ${held}. ${from}${short} Recorded while Live is open, so gaps are possible.`;
+  return `${error ? 'The archive could not be refreshed. ' : ''}Archive: ${held}. ${from}${short} Meridian records headlines only while its server is running, so gaps are possible.`;
 }
