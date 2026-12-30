@@ -11,8 +11,18 @@ A desktop page at `relationships.html` that shows one country's ties with others
 | `relationships.html?country=cuba&with=iran` | Two countries, with every dated record |
 | `relationships.html?country=cuba&type=sanctions,money` | Only the chosen types |
 | `relationships.html?country=ukraine&type=arms` | Only arms transfers. `alliance` does the same for defence treaties. |
+| `relationships.html?country=cuba&with=iran&order=oldest` | Dated records with the oldest first. Without `order`, the newest come first. |
 
 Unknown partners and types are ignored. An unknown country is named on the start page. Country pages, shared histories and the directory link here with ordinary links.
+
+## Choosing countries
+
+- The bar above the map has two boxes that list all 200 places. Typing narrows the list and also finds other names, such as Bharat.
+- Arrow keys and Page Up or Page Down move through a list, Enter chooses and Escape closes it. The second box opens once a first country is chosen.
+- A country cannot be compared with itself. If the first box takes the country of the second, the second is cleared.
+- The filters and the reading order stay when a country changes. Swap turns the pair round, and Reset returns to the start page.
+- With one country open, a click on any other place on the map compares the two. A pair without records says so.
+- Newest first or Oldest first appears when a pair shows more than one dated record.
 
 ## Build
 
@@ -26,8 +36,9 @@ Unknown partners and types are ignored. An unknown country is named on the start
 | `src/relationships/shared.js` | Extra filters and transfer directions for entries of the shared histories. The entries stay in `src/countries/deep`. |
 | `src/relationships/organisations.js` | Member lists, each with its source and the date it was checked |
 | `src/relationships/lib.js` | Types, links, trade parsing, addresses and line shapes. No page elements. |
+| `src/relationships/picker.js` | The two country boxes, and the reading order in the address |
 | `src/relationships/views.js`, `map.js`, `main.js`, `relationships.css` | The page |
-| `test/relationships.test.js`, `test/relationships-transfers.test.js`, `test/relationships-views.test.js` | Rules for data, transfers, links, addresses and pages |
+| `test/relationships.test.js`, `test/relationships-transfers.test.js`, `test/relationships-picker.test.js`, `test/relationships-views.test.js` | Rules for data, transfers, links, addresses, the picker and pages |
 
 The Cuba–Iran records come from `src/countries/deep/cuba-iran.js`. Any shared history added to `deep/index.js` appears here too, so remove records for the same pair from `records.js` when you add one.
 
@@ -47,7 +58,9 @@ Older addresses with `type=security` therefore still find everything they found 
 
 - `shownType(record, chosen)` is the one type a record is shown and drawn as, or `null` when the filter hides it. Use it instead of comparing `record.type` with the filter.
 - `link.types` lists the lines to draw. A record adds one line, even when two filters find it.
-- `link.filters` lists every filter that finds something. Use it for the counts in the key.
+- `link.filters` lists every filter that finds something. The key counts partners from it.
+
+On the map, `lineRecords(link, type)` in `views.js` gives the records behind one line. Arrows, tooltips and dashes come from those records alone. A line is dash-dotted, and an arrow is hollow, when all the records behind it are alleged or disputed.
 
 `visibleLinks` accepts links and also the result of `pairBetween`.
 
@@ -97,7 +110,7 @@ Seven records were added from primary sources. They are examples and not a list 
 - The Factbook's own membership lists are not used, because several are out of date.
 - Holy See, Liechtenstein and Western Sahara have no lines at all.
 - Hong Kong, American Samoa, Bermuda and the Cayman Islands appear in trade lists but not on the map.
-- Map points are approximate centres. Line shapes carry no meaning.
+- Map points are approximate centres. How far a line bends carries no meaning.
 
 Records follow the evidence rules in [country-intelligence.md](country-intelligence.md), and the tests apply `checkEvidence` to each one. The `now` text describes the position on 29 December 2026. Review the US–Cuba, US–Iran and Russia–Ukraine entries first, because those events were still moving.
 

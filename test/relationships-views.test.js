@@ -5,7 +5,9 @@ import { createServer } from 'vite';
 import directory from '../src/countries/directory.json' with { type: 'json' };
 import { deepProfiles, pairs } from '../src/countries/deep/index.js';
 import { TYPES, linksFor, pageLink, pairBetween, visibleLinks } from '../src/relationships/lib.js';
-import { countryPanel, header, pairPanel, startPanel, typeKey } from '../src/relationships/views.js';
+import * as view from '../src/relationships/views.js';
+
+const { countryPanel, header, pairPanel, startPanel, typeKey } = view;
 
 const { profiles } = JSON.parse(readFileSync(new URL('../public/data/country-profiles.json', import.meta.url)));
 const place = (slug) => directory.find((c) => c.slug === slug);
@@ -100,7 +102,7 @@ const transfers = [
   { id: 'c', between: ['canada', 'ukraine'], type: 'security', date: 'March 2026', sort: 2026.2, title: 'Third', text: 'Text.', evidence: 'disputed', covers: 'the total', claimant: 'One says so.', response: 'The other denies it.', sources: [source], transfer: { from: 'ukraine', to: 'canada', stage: 'Disputed' } },
   { id: 'b', between: ['canada', 'ukraine'], type: 'money', date: 'May 2025', sort: 2025.4, title: 'Second', text: 'Text.', reportedBy: 'Canada', sources: [source], transfer: { from: 'canada', to: 'ukraine', stage: 'Pledged' } },
   { id: 'a', between: ['canada', 'ukraine'], type: 'security', date: 'June 2023', sort: 2023.5, title: 'First', text: 'Text.', evidence: 'documented', covers: 'the delivery', sources: [source], transfer: { from: 'canada', to: 'ukraine', stage: 'Delivered' } },
-];
+].map((r) => ({ ...r, types: [r.type] })); // As lib.js adds them.
 const synthetic = (options = {}, records = transfers) => String(pairPanel({
   place: place('canada'), other: place('ukraine'), chosen: [], directory, profiles,
   pair: { ...pairBetween('canada', 'ukraine', { directory, profiles }), records, types: ['security', 'money'] }, ...options,
@@ -120,7 +122,11 @@ test('a transfer names its giver, receiver and stage from the record, whatever t
     assert.match(words(records), /Third.*From Ukraine → to Canada Disputed/);
     assert.match(words(records), /First.*From Canada → to Ukraine Delivered/);
   }
-  assert.doesNotMatch(pair('cuba', 'iran'), /class="flow"/, 'no direction is guessed');
+  for (const [a, b] of [['iran', 'united-states'], ['cuba', 'venezuela']]) {
+    const page = pair(a, b);
+    assert.match(page, /class="records"/);
+    assert.doesNotMatch(page, /class="flow"|class="arrow"/, `no direction is guessed for ${a} and ${b}`);
+  }
 });
 
 test('a transfer with an unknown place is not drawn, and a missing stage is named', () => {
@@ -153,6 +159,18 @@ test('the overview sums up records, directions, evidence, trade and organisation
   assert.match(words(synthetic({ profiles: null, failed: true })), /Trade Not loaded/);
 });
 
+test('the overview gives a span only when every record has a single date', () => {
+  const dated = (page) => words(page.match(/<dl class="glance">[\s\S]*?<\/dl>/)[0]).match(/Dated records (.*?) Types/)[1];
+  assert.equal(dated(pair('iran', 'russia')), '2');
+  assert.equal(dated(pair('russia', 'iran')), '2');
+  assert.equal(dated(synthetic()), '3, from June 2023 to March 2026');
+  for (const date of ['2022 – today', '2022–2025', '1990s', 'From March 1990', '26 January and 24 February 2023']) {
+    // In the middle of the list too, because a range can reach past either end.
+    for (const i of [0, 1, 2]) assert.equal(dated(synthetic({}, transfers.map((r, n) => (n === i ? { ...r, date } : r)))), '3', `${date} at ${i}`);
+    assert.equal(dated(synthetic({}, [{ ...transfers[0], date }])), `1, ${date}`);
+  }
+});
+
 test('dated records can be read oldest first', () => {
   const titles = (page) => [...page.matchAll(/<h3>(\w+)<\/h3>/g)].map(([, title]) => title);
   assert.deepEqual(titles(synthetic()), ['Third', 'Second', 'First']);
@@ -180,6 +198,92 @@ test('types added to the shared list get a filter beside the existing ones', (t)
   const key = String(typeKey([{ types: ['testArms'] }], []));
   assert.match(key, /data-type="testArms" aria-pressed="false" >[\s\S]*Arms transfers/);
   assert.match(key, /data-type="security"/);
+});
+
+/* ---------- Narrow types on the real records ---------- */
+
+const recordsOf = (page) => page.slice(page.indexOf('<ol class="records">'), page.indexOf('</ol>'));
+const titlesOf = (page) => [...recordsOf(page).matchAll(/<h3>([^<]+)<\/h3>/g)].map(([, title]) => title);
+const chipsOf = (page) => [...recordsOf(page).matchAll(/<span class="type"[^>]*>([^<]+)</g)].map(([, label]) => label);
+const NARROW = [
+  ['canada', 'ukraine', 'arms', ['Eight Leopard 2A4 tanks from Canada']],
+  ['japan', 'united-states', 'alliance', ['Mutual security treaty']],
+  ['cuba', 'iran', 'arms', ['US officials say Iran supplied Cuba with drones']],
+  ['india', 'pakistan', 'conflict', ['Kargil fighting and political rupture', 'The 1965 war']],
+];
+
+test('arms, treaty and conflict filters show their records on the pair page, from both sides', () => {
+  for (const [a, b, type, titles] of NARROW) for (const [first, second] of [[a, b], [b, a]]) {
+    const page = pair(first, second, [type]);
+    assert.deepEqual(titlesOf(page), titles, `${first} ${second} ${type}`);
+    assert.deepEqual(chipsOf(page), titles.map(() => TYPES[type].label));
+  }
+});
+
+test('the security filter still shows those records, under its own name', () => {
+  for (const [a, b, , titles] of NARROW) {
+    const page = pair(a, b, ['security']);
+    for (const title of titles) assert.ok(titlesOf(page).includes(title), title);
+    assert.deepEqual([...new Set(chipsOf(page))], [TYPES.security.label]);
+  }
+});
+
+test('without a filter each record has its narrowest type, also in the overview and the sample pairs', () => {
+  const page = pair('japan', 'united-states');
+  assert.deepEqual(chipsOf(page), ['Defence treaties']);
+  assert.match(words(page.match(/<dl class="glance">[\s\S]*?<\/dl>/)[0]), /Types Defence treaties/);
+  const samples = String(startPanel({ directory })).split('<li>');
+  const sample = (names) => words(samples.find((li) => li.includes(`<strong>${names}</strong>`)));
+  assert.match(sample('Canada and Ukraine'), /Arms transfers/);
+  assert.match(sample('United States and Japan'), /Defence treaties/);
+  assert.doesNotMatch(sample('United States and Japan'), /Defence and security/);
+  assert.match(sample('Cuba and Iran'), /Arms transfers/);
+});
+
+test('the key counts a record under every filter that finds it', () => {
+  const key = String(typeKey(linksFor('japan', { directory, profiles }), []));
+  for (const type of ['security', 'alliance']) assert.match(key, new RegExp(`data-type="${type}" aria-pressed="false" >[\\s\\S]*?aria-label="1 partner"`), type);
+  assert.match(key, /data-type="arms"[^>]*disabled/);
+});
+
+test('an allegation keeps its label, both sides and stage under the arms filter', () => {
+  const page = pair('cuba', 'iran', ['arms']);
+  const text = words(recordsOf(page));
+  assert.match(recordsOf(page), /class="badge alleged"/);
+  assert.match(recordsOf(page), /class="step-label contested"/);
+  assert.match(text, /From Iran → to Cuba Alleged.*The claim.*The other side/);
+  assert.doesNotMatch(text, /Delivered/);
+  assert.match(words(recordsOf(pair('ukraine', 'united-kingdom', ['arms']))), /to Ukraine Pledged/);
+});
+
+test('a partner list marks a contested record that it names', () => {
+  const item = (slug, partner, chosen) => country(slug, chosen).split('<li>').find((li) => li.includes(`<strong>${partner}</strong>`));
+  assert.match(item('cuba', 'Ukraine', ['conflict']), /class="badge disputed">Disputed</);
+  assert.match(item('cuba', 'Iran', ['arms']), /class="step-label contested">Alleged</);
+  assert.doesNotMatch(item('japan', 'United States', ['alliance']), /badge/);
+});
+
+test('every record belongs to exactly one map line, and arrows and dashes come from that line’s records', () => {
+  for (const { slug } of directory) for (const chosen of [[], ['security'], ['arms'], ['arms', 'security']]) {
+    for (const link of visibleLinks(linksFor(slug, { directory, profiles: null }), chosen)) {
+      const drawn = link.types.flatMap((type) => view.lineRecords(link, type).map((r) => r.id));
+      assert.deepEqual(drawn.sort(), link.records.map((r) => r.id).sort(), `${slug} ${link.slug} ${chosen}`);
+    }
+  }
+  const line = (a, b, type, chosen) => {
+    const whole = pairBetween(a, b, { directory, profiles });
+    return view.lineRecords({ ...whole, types: visibleLinks([whole], chosen)[0].types }, type);
+  };
+  const drones = line('iran', 'russia', 'security', ['security']);
+  assert.ok(drones.length === 1 && drones[0].transfer.from === 'iran' && drones.every(view.isContested));
+  assert.deepEqual(line('iran', 'russia', 'arms', []).map((r) => r.id), ['iran-russia-drones']);
+  assert.deepEqual(line('canada', 'ukraine', 'arms', ['arms']).map((r) => r.transfer.to), ['ukraine']);
+});
+
+test('page code asks shownType for a record’s type, never the stored one', () => {
+  for (const file of ['views.js', 'main.js', 'map.js']) {
+    assert.doesNotMatch(readFileSync(new URL(`../src/relationships/${file}`, import.meta.url), 'utf8'), /\br\.type\b/, file);
+  }
 });
 
 test('the header leads back to Live Intelligence', () => {

@@ -59,11 +59,11 @@ function draw({ keepPlace = false, keepFocus = false } = {}) {
   if (other) {
     const pair = pairBetween(slug, other, { directory, profiles: state.profiles });
     panel.innerHTML = pairPanel({ ...shared, other: country(other), pair });
-    const records = pair.records.filter((r) => !chosen.length || chosen.includes(r.type)).length;
+    const filtered = visibleLinks([pair], chosen)[0];
+    const records = filtered?.records.length ?? 0;
     held = `${records} dated ${records === 1 ? 'record' : 'records'}`;
     // The open partner always stays on the map, even if only its own list names this country.
-    const types = pair.types.filter((t) => !chosen.length || chosen.includes(t));
-    mapped = [...visible.filter((l) => l.slug !== other), { ...pair, types }];
+    mapped = [...visible.filter((l) => l.slug !== other), { ...pair, types: filtered?.types ?? [] }];
   } else if (place) panel.innerHTML = countryPanel({ ...shared, links, visible });
   else panel.innerHTML = startPanel({ directory, unknown, profiles: state.profiles });
 

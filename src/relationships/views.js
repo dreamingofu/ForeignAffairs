@@ -3,7 +3,7 @@ import { deepProfiles, pairKey, pairs } from '../countries/deep/index.js';
 import { EVIDENCE } from '../countries/evidence.js';
 import { icons } from '../icons.js';
 import { html, raw } from '../lib/html.js';
-import { TYPES, organisationsFor, pageLink, pairBetween, tradeFor } from './lib.js';
+import { TYPES, organisationsFor, pageLink, pairBetween, shownType, tradeFor } from './lib.js';
 import { CHECKED } from './organisations.js';
 
 const outside = raw('target="_blank" rel="noopener noreferrer"');
@@ -33,6 +33,9 @@ const shortTrade = (rows) => rows.map((t) => `${t.part ? `${t.part}: ` : ''}${t.
 
 /** Whether a record rests on a claim that is not settled. */
 export const isContested = (record) => ['alleged', 'disputed', 'disproven'].includes(record.evidence);
+
+/** The records one map line stands for. `link.types` holds only types that the filter lets through. */
+export const lineRecords = (link, type) => (link.records ?? []).filter((r) => shownType(r, link.types) === type);
 
 /** The stage with its standing, so that an alleged delivery is never read as a proven one. */
 export function stageText(record) {
@@ -72,11 +75,11 @@ export function typeKey(links, chosen) {
   return html`<div class="key-head"><h2>Relationship types</h2>
       ${chosen.length ? html`<button class="plain" data-action="allTypes">Show all types</button>` : html`<span class="fine">Choose one or more to filter.</span>`}</div>
     <div role="group" aria-label="Show relationship types">${Object.entries(TYPES).map(([id, type]) => {
-      const partners = links.filter((l) => l.types.includes(id)).length;
+      const partners = links.filter((l) => (l.filters ?? l.types).includes(id)).length;
       const on = chosen.includes(id);
       return html`<button data-action="type" data-type="${id}" aria-pressed="${String(on)}" ${!partners && !on ? raw('disabled') : ''}>${swatch(type)}<span>${type.label}</span><b aria-label="${count(partners, 'partner')}">${partners}</b></button>`;
     })}</div>
-    <p class="fine">A line can stand for an allegation or a past tie. It does not show that the tie is proven or still holds. Arrows give a recorded direction, hollow if alleged or disputed.</p>`;
+    <p class="fine">A line can stand for an allegation or a past tie. It does not show that the tie is proven or still holds. Arrows give a recorded direction. A dash-dot line or a hollow arrow rests only on alleged or disputed records.</p>`;
 }
 
 /* ---------- Shared parts ---------- */
@@ -92,14 +95,16 @@ const loadState = ({ profiles, failed }) => (failed
   ? html`<p class="source problem" role="alert">The archived trade figures did not load. Dated records still work. <button data-action="retry">Try again</button></p>`
   : !profiles && html`<p class="source">Loading archived trade figures…</p>`);
 
+const badge = (id) => html`<span class="badge ${id}">${EVIDENCE[id].label}</span>`;
+
 const evidence = (r) => (r.reportedBy
   ? html`<p class="evidence"><span>Reported by ${r.reportedBy}.</span></p>`
-  : r.evidence && html`<p class="evidence"><span class="badge ${r.evidence}">${EVIDENCE[r.evidence].label}</span>
+  : r.evidence && html`<p class="evidence">${badge(r.evidence)}
     <span>Covers: ${r.covers}${r.origins && ` Independent evidence: ${r.origins.map(([who]) => who).join('; ')}.`}</span></p>`);
 
 const legend = html`<details class="legend"><summary>What the evidence labels mean</summary>
   <p>A label covers only the point beside it. “Reported by” means that the entry rests on the word of those named, so it has no label.</p>
-  <dl>${Object.entries(EVIDENCE).map(([id, e]) => html`<div><dt><span class="badge ${id}">${e.label}</span></dt><dd>${e.meaning}</dd></div>`)}</dl></details>`;
+  <dl>${Object.entries(EVIDENCE).map(([id, e]) => html`<div><dt>${badge(id)}</dt><dd>${e.meaning}</dd></div>`)}</dl></details>`;
 
 const organisationItem = (o, slug, chosen, directory) => html`<details class="org"><summary>${o.name}${o.short !== o.name && ` (${o.short})`}</summary>
   <p>${o.what} ${o.note}</p>
@@ -118,7 +123,7 @@ const SAMPLES = [['canada', 'ukraine'], ['cuba', 'iran'], ['united-states', 'jap
 function samplePair([a, b], directory, profiles) {
   const [place, other] = [a, b].map((slug) => directory.find((c) => c.slug === slug));
   const { records } = pairBetween(a, b, { directory, profiles });
-  const types = Object.keys(TYPES).filter((t) => records.some((r) => r.type === t));
+  const types = Object.keys(TYPES).filter((t) => records.some((r) => shownType(r) === t));
   return html`<li><a href="${pageLink(a, b)}"><strong>${place.name} and ${other.name}</strong>
     <span>${records.length ? count(records.length, 'dated record') : 'No dated records yet'}</span></a>${types.length > 0 && html`<p class="types">${types.map(chip)}</p>`}</li>`;
 }
@@ -143,7 +148,7 @@ function partnerItem(link, place, chosen, directory) {
   const moved = link.records.find((r) => transferSides(r, directory));
   return html`<li><a href="${pageLink(place.slug, link.slug, chosen)}"><strong>${link.name}</strong>
     <span>${latest.now ?? `${latest.title}, ${latest.date}`}</span></a>
-    ${moved && flow(moved, directory)}<p class="types">${link.types.map(chip)}</p></li>`;
+    ${moved && flow(moved, directory)}${!latest.now && latest !== moved && isContested(latest) && html`<p>${badge(latest.evidence)}</p>`}<p class="types">${link.types.map(chip)}</p></li>`;
 }
 
 export function countryPanel({ place, links, visible, chosen, directory, profiles, failed }) {
@@ -182,10 +187,14 @@ export function countryPanel({ place, links, visible, chosen, directory, profile
 
 const tally = (values) => [...values.reduce((sums, v) => sums.set(v, (sums.get(v) ?? 0) + 1), new Map())].map(([v, n]) => `${n} ${v}`).join(', ');
 
+/** A day, month or year. Ranges, decades and “today” do not match, and they have no clear first or last. */
+const SINGLE_DATE = /^(\d{1,2} )?([A-Z][a-z]+ )?\d{4}$/;
+
 /** The whole pair in a few lines, whatever the filter. */
 function glance({ place, other, pair, directory, profiles, failed }) {
   const { records } = pair;
   const dates = records.toSorted((a, b) => a.sort - b.sort).map((r) => r.date);
+  const span = dates.length === 1 ? dates[0] : dates.every((d) => SINGLE_DATE.test(d)) && `from ${dates[0]} to ${dates.at(-1)}`;
   const ways = [[place, other], [other, place]]
     .map(([from, to]) => ({ from, to, moved: records.filter((r) => transferSides(r, directory) && r.transfer.from === from.slug && r.transfer.to === to.slug) }))
     .filter((way) => way.moved.length);
@@ -197,7 +206,7 @@ function glance({ place, other, pair, directory, profiles, failed }) {
     : failed ? 'Not loaded' : !profiles ? 'Loading…' : 'Neither lists the other as a top partner';
   const row = (term, text) => html`<div><dt>${term}</dt><dd>${text}</dd></div>`;
   return html`<h2>At a glance</h2><dl class="glance">
-    ${row('Dated records', !records.length ? 'None yet' : `${records.length}, ${records.length > 1 ? `from ${dates[0]} to ${dates.at(-1)}` : dates[0]}`)}
+    ${row('Dated records', !records.length ? 'None yet' : [records.length, span].filter(Boolean).join(', '))}
     ${pair.types.length > 0 && row('Types', html`<span class="types">${pair.types.map(chip)}</span>`)}
     ${ways.length > 0 && row('Transfers', ways.map((way) => html`<p>${direction(way)} <small>${tally(way.moved.map(stageText))}</small></p>`))}
     ${standing && row('Evidence', standing)}
@@ -209,7 +218,7 @@ function glance({ place, other, pair, directory, profiles, failed }) {
 const orderButtons = (oldest) => html`<div class="order" role="group" aria-label="Order of dated records">${[['newest', 'Newest first'], ['oldest', 'Oldest first']].map(([id, label]) => html`<button data-action="order" data-order="${id}" aria-pressed="${String((id === 'oldest') === oldest)}">${label}</button>`)}</div>`;
 
 export function pairPanel({ place, other, pair, chosen, directory, profiles, failed, oldest = false }) {
-  const shown = pair.records.filter((r) => !chosen.length || chosen.includes(r.type)).toSorted((a, b) => (oldest ? a.sort - b.sort : b.sort - a.sort));
+  const shown = pair.records.filter((r) => shownType(r, chosen)).toSorted((a, b) => (oldest ? a.sort - b.sort : b.sort - a.sort));
   const hidden = pair.records.length - shown.length;
   const now = pair.records.filter((r) => r.now);
   const both = [...pair.trade.map((t) => tradeSentence(place.name, other.name, t)), ...pair.named.map((t) => tradeSentence(other.name, place.name, t))];
@@ -229,7 +238,7 @@ export function pairPanel({ place, other, pair, chosen, directory, profiles, fai
     ${!pair.records.length && html`<p>We have no dated record between ${inText(place.name)} and ${inText(other.name)}. This is a gap in our research. It does not mean that there are no ties.</p>`}
     ${filterNote(chosen, labels.format(left))}
     ${shown.length > 1 && orderButtons(oldest)}
-    ${shown.length > 0 && html`<ol class="records">${shown.map((r) => html`<li><p class="when">${r.date} ${chip(r.type)}</p>
+    ${shown.length > 0 && html`<ol class="records">${shown.map((r) => html`<li><p class="when">${r.date} ${chip(shownType(r, chosen))}</p>
       <h3>${r.title}</h3>${flow(r, directory)}${evidence(r)}<p>${r.text}</p>
       ${r.claimant && html`<dl class="sides"><div><dt>The claim</dt><dd>${r.claimant}</dd></div><div><dt>The other side</dt><dd>${r.response}</dd></div></dl>`}
       ${r.href && html`<p><a href="${r.href}">Open in the shared timeline</a></p>`}${sourceList(r.sources)}</li>`)}</ol>${legend}`}

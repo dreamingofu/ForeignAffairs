@@ -2,9 +2,10 @@
 import L from 'leaflet';
 import { esc, html } from '../lib/html.js';
 import { TYPES, arc, longitudes, nearest } from './lib.js';
-import { isContested, stageText, transferSides } from './views.js';
+import { isContested, lineRecords, stageText, transferSides } from './views.js';
 
 const CREDIT = 'Relief: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen terrain tiles</a>, <a href="https://earthdata.nasa.gov/gibs">NASA GIBS</a>, <a href="https://www.naturalearthdata.com">Natural Earth</a>';
+const CONTESTED = '12 5 2 5'; // Unlike the dashes that mark a type.
 const COPIES = [-360, 0, 360]; // Lines may cross the Pacific, so the world repeats on both sides.
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -122,12 +123,12 @@ export function createMap(element, { directory, onPartner, onCountry }) {
         link.types.forEach((type, i) => {
           const line = arc(home, spot, 0.12 + i * Math.min(0.07, 0.36 / link.types.length), { wrap: false });
           const { color, dash, label } = TYPES[type];
-          const own = (link.records ?? []).filter((r) => r.type === type);
+          const own = lineRecords(link, type);
           const unsettled = own.length > 0 && own.every(isContested);
           const moved = own.filter((r) => { const sides = transferSides(r, directory); return sides && [sides.from.slug, sides.to.slug].every((s) => s === place.slug || s === link.slug); });
           const plain = { interactive: false, lineCap: 'butt', smoothFactor: 0.2 };
           if (!faded) drawn.addLayer(L.polyline(line, { ...plain, color: '#fff', weight: chosen ? 7 : 4.5, opacity: 0.75 }));
-          drawn.addLayer(L.polyline(line, { ...plain, color, dashArray: dash, weight: chosen ? 4 : 2.4, opacity: faded ? 0.25 : 1 }));
+          drawn.addLayer(L.polyline(line, { ...plain, color, dashArray: unsettled ? CONTESTED : dash, weight: chosen ? 4 : 2.4, opacity: faded ? 0.25 : 1 }));
           // A wide unseen line makes the thin one easy to click.
           drawn.addLayer(L.polyline(line, { color: '#000', opacity: 0, weight: 14 })
             .bindTooltip([`${esc(link.name)}: ${esc(label)}${unsettled ? ', alleged or disputed' : ''}`,
