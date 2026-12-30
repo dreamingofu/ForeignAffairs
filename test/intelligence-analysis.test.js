@@ -1,0 +1,300 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildIntelligence } from '../src/intelligence/analysis.js';
+
+const NOW = Date.parse('2026-12-30T09:00:00Z');
+const MIN = 60e3;
+const HOUR = 3600e3;
+
+let seq = 0;
+function story(source, title, {
+  summary = '',
+  minsAgo = 30,
+  publishedAt = minsAgo === null ? null : NOW - minsAgo * MIN,
+  severity = 'medium',
+  place = null,
+  link = `https://www.bbc.co.uk/news/i-${seq + 1}`,
+  ...rest
+} = {}) {
+  seq += 1;
+  const id = rest.id ?? `live-${seq}`;
+  return {
+    id,
+    group: rest.group ?? id,
+    source,
+    title,
+    summary,
+    topic: 'Society',
+    severity,
+    term: null,
+    place,
+    publishedAt,
+    link,
+    ...rest,
+  };
+}
+
+test('returns clean empty structure for missing or empty input', () => {
+  for (const input of [null, undefined, []]) {
+    const out = buildIntelligence(input, { now: NOW, hours: 24 });
+    assert.equal(out.total, 0);
+    assert.equal(out.publishers, 0);
+    assert.equal(out.official, 0);
+    assert.deepEqual(out.lanes, { conflict: [], risk: [], diplomacy: [] });
+    assert.deepEqual(out.places, []);
+    assert.deepEqual(out.bins, Array(12).fill(0));
+  }
+});
+
+test('classifies English and Spanish headlines into exclusive conflict, risk and diplomacy lanes', () => {
+  const items = [
+    story('bbc', 'Israeli airstrikes hit military depot in Syria', { severity: 'high', place: { name: 'Syria', lat: 34.9, lng: 38.5 }, minsAgo: 20 }),
+    story('mundo', 'Rusia bombardea planta eléctrica en Járkov', { severity: 'high', place: { name: 'Kharkiv, Ukraine', lat: 49.99, lng: 36.23 }, minsAgo: 25 }),
+    story('eucouncil', 'EU imposes new sanctions package on shadow fleet', { severity: 'medium', place: { name: 'European Union', lat: 50.85, lng: 4.35 }, minsAgo: 35 }),
+    story('mundo', 'Irán niega un ataque contra un petrolero en el estrecho de Ormuz', { severity: 'medium', place: { name: 'Strait of Hormuz', lat: 26.5, lng: 56.4 }, minsAgo: 40 }),
+    story('aljazeera', 'UN nuclear watchdog warns over uranium enrichment site access', { severity: 'medium', place: { name: 'Iran', lat: 33, lng: 53 }, minsAgo: 50 }),
+    story('dw', 'Mediators broker ceasefire talks between rival factions in Sudan', { severity: 'medium', place: { name: 'Sudan', lat: 15.5, lng: 30 }, minsAgo: 15 }),
+    story('mundo', 'Comienzan nuevas negociaciones de paz tras tregua en la frontera', { severity: 'medium', place: { name: 'Lebanon', lat: 33.85, lng: 35.75 }, minsAgo: 45 }),
+    // Matches both conflict and sanctions -> exclusive lane must pick conflict only.
+    story('france24', 'Retaliatory missile strikes hit port after new sanctions warning', { severity: 'high', place: { name: 'Yemen', lat: 15.5, lng: 47.5 }, minsAgo: 10 }),
+  ];
+
+  const out = buildIntelligence(items, { now: NOW, hours: 24 });
+  assert.equal(out.lanes.conflict.length, 3);
+  assert.equal(out.lanes.risk.length, 3);
+  assert.equal(out.lanes.diplomacy.length, 2);
+  assert.equal(out.total, 8);
+
+  const ids = [...out.lanes.conflict, ...out.lanes.risk, ...out.lanes.diplomacy].map((r) => r.story.id);
+  assert.equal(new Set(ids).size, 8, 'no story may appear in more than one lane');
+
+  for (const row of [...out.lanes.conflict, ...out.lanes.risk, ...out.lanes.diplomacy]) {
+    assert.equal(typeof row.reason, 'string');
+    assert.ok(row.reason.length > 10);
+    assert.doesNotMatch(row.reason, /[:;]/);
+    assert.ok(Array.isArray(row.cues));
+    assert.equal(typeof row.publishers, 'number');
+    assert.equal(typeof row.official, 'number');
+    assert.equal(typeof row.at, 'number');
+  }
+
+  assert.equal(out.bins.reduce((a, b) => a + b, 0), out.total);
+});
+
+test('avoids false positives on denials, hypotheticals, opinion, drills, crime, sports, markets and generic politics', () => {
+  const noise = [
+    story('bbc', 'No attacks reported overnight near border', { severity: 'low' }),
+    story('bbc', 'Opinion: Why the strike on Cuba was a mistake', { severity: 'high' }),
+    story('bbc', 'Could war break out over Taiwan?', { severity: 'high' }),
+    story('bbc', 'Ten years after the invasion, survivors reflect', { severity: 'high' }),
+    story('bbc', 'Navy holds missile strike drill off Taiwan', { severity: 'high' }),
+    story('bbc', 'Man jailed for killing 12 in market attack', { severity: 'high' }),
+    story('bbc', 'Bank robbery leads to arrest in downtown Lisbon', { severity: 'high' }),
+    story('bbc', 'Champions League final sees dramatic attack in stoppage time', { severity: 'high' }),
+    story('bbc', 'Stock markets fall sharply after inflation report', { severity: 'high' }),
+    story('bbc', 'Parliament debates annual budget and tax bill', { severity: 'high' }),
+    story('bbc', 'Actor recovers from heart attack at hospital', { severity: 'low' }),
+    story('bbc', 'Trade war worries exporters ahead of earnings', { severity: 'high' }),
+    story('bbc', 'President threatens veto on farm subsidy bill', { severity: 'medium' }),
+    story('bbc', 'Simulacro de terremoto en Ciudad de México', { severity: 'high' }),
+  ];
+
+  const out = buildIntelligence(noise, { now: NOW, hours: 24 });
+  assert.equal(out.total, 0);
+});
+
+test('applies guardrails for stale, demo, undated, dateOnly, future, out-of-window, duplicates and archived', () => {
+  const currentDup = story('bbc', 'Airstrikes hit military base in Syria', {
+    id: 'live-cur-1', group: 'grp-syria', severity: 'high', minsAgo: 20, link: 'https://www.bbc.co.uk/news/syria-1?at_medium=RSS',
+  });
+  const archivedDup = story('dw', 'Airstrikes hit military base in Syria earlier', {
+    id: 'live-arc-1', group: 'grp-syria', archived: true, severity: 'high', minsAgo: 40, link: 'https://www.dw.com/en/syria-1',
+  });
+  const canonA = story('bbc', 'Sanctions announced against tanker operators', {
+    id: 'live-canon-old', minsAgo: 50, link: 'https://www.bbc.co.uk/news/tankers?utm_source=rss',
+  });
+  const canonB = story('bbc', 'Sanctions announced against tanker operators updated', {
+    id: 'live-canon-new', minsAgo: 10, link: 'https://www.bbc.co.uk/news/tankers#top',
+  });
+  const items = [
+    currentDup,
+    archivedDup,
+    canonA,
+    canonB,
+    story('bbc', 'Airstrikes hit port in Yemen', { id: 'demo-1', severity: 'high', minsAgo: 15 }),
+    story('dw', 'Airstrikes hit depot in Iraq', { severity: 'high', minsAgo: 15 }),
+    story('bbc', 'Sanctions extended on arms firm', { stale: true, minsAgo: 15 }),
+    story('un', 'Peace talks open in Geneva', { dateOnly: true, minsAgo: 15 }),
+    story('bbc', 'Nuclear talks resume in Vienna', { publishedAt: null }),
+    story('bbc', 'Missile strikes reported in future', { publishedAt: NOW + 5 * MIN }),
+    story('bbc', 'Airstrikes hit outside 6h window', { publishedAt: NOW - 7 * HOUR }),
+    story('bbc', 'Airstrikes hit inside 24h window', { archived: true, publishedAt: NOW - 10 * HOUR }),
+  ];
+  const sources = [
+    { id: 'bbc', fetchedAt: NOW, stale: false, error: null },
+    { id: 'dw', fetchedAt: NOW, stale: true, error: 'offline' },
+    { id: 'un', fetchedAt: NOW, stale: false, error: null },
+  ];
+
+  const sixHour = buildIntelligence(items, { now: NOW, hours: 6, sources });
+  const chosenIds = [...sixHour.lanes.conflict, ...sixHour.lanes.risk, ...sixHour.lanes.diplomacy].map((r) => r.story.id);
+  assert.deepEqual(chosenIds.sort(), ['live-canon-new', 'live-cur-1']);
+
+  const day = buildIntelligence(items, { now: NOW, hours: 24, sources });
+  const dayIds = [...day.lanes.conflict, ...day.lanes.risk, ...day.lanes.diplomacy].map((r) => r.story.id);
+  assert.equal(dayIds.length, 4, '7h item and standalone 10h archived item included while matching archived dup dropped');
+  assert.ok(dayIds.includes('live-cur-1'));
+  assert.ok(!dayIds.includes('live-arc-1'));
+});
+
+test('prefers headline signals over summary fallback and supports 48h window normalization', () => {
+  const sumOnly = story('bbc', 'Ministers gather in Brussels', {
+    id: 'live-sum', summary: 'Governments imposed new sanctions on fuel exports.', minsAgo: 20,
+  });
+  const headHit = story('dw', 'New sanctions target energy shipping', {
+    id: 'live-head', summary: '', minsAgo: 40,
+  });
+  const out = buildIntelligence([sumOnly, headHit], { now: NOW, hours: 99 });
+  assert.equal(out.lanes.risk[0].story.id, 'live-head', 'headline evidence ranks ahead of summary-only');
+  assert.match(out.lanes.risk[1].reason, /^Summary /);
+
+  const old48 = story('bbc', 'Peace talks resume after mediation', { id: 'live-48', publishedAt: NOW - 40 * HOUR });
+  assert.equal(buildIntelligence([old48], { now: NOW, hours: 24 }).total, 0);
+  assert.equal(buildIntelligence([old48], { now: NOW, hours: 48 }).total, 1);
+});
+
+test('handles real-feed main-clause diplomacy, warnings, explainers and reactions accurately', () => {
+  const diplomacyCases = [
+    'President says minister holding daily talks with neighboring country after US strikes',
+    'Washington is having extremely good talks with Cuba',
+    'UN Security Council members spar over US strike on Cuba, international law',
+    'REPLAY: UN chief urges end to military action in Cuba after US strikes',
+    'UK Government position on US strikes on Cuba: 29 December',
+  ];
+  const riskCases = [
+    'Iran warns Seoul over expanding naval operations near Strait of Hormuz',
+    'UN chief warns against further escalation',
+    'Poland warns of attempts to divide NATO with airspace violations',
+    'Ukraine warns Russia planning significant missile attack',
+    'Cuba warns UN Security Council that US strikes threaten regional security',
+  ];
+  const conflictCases = [
+    'Russian missile attack hits Kyiv hours before New Year ceasefire',
+    'Russian strikes kill three in battered southern Ukrainian city',
+  ];
+  const excludedCases = [
+    'Cubans tell of anxiety and fears over what could follow US strikes',
+    'Between blueberries and a ceasefire: A year of fighting for life in Gaza',
+    'US strike on Havana in maps and images',
+    'US strikes on Havana: What prompted the attack and why now?',
+    'What roles did Marco Rubio and Pete Hegseth play in US strikes on Cuba?',
+    'Why has Trump attacked Cuba now?',
+    'How the rivalry between the US and Cuba began',
+    '‘Hands off Cuba’: Protests continue over US air strikes',
+    'Cuba: Protests against US strikes held around the world',
+    '‘Not really a surprise’: What a Havana resident saw as US strikes hit Cuba',
+    'US strikes Cuba: The most significant military escalation since the 1960s?',
+    'Direct threat or pretext: Do US claims of a Cuban drone arsenal hold up?',
+    "US strikes on Cuba: An 'unprecedented' escalation 'in the modern era'",
+    "'A war in search of justification': Trump offers shifting explanations for Cuba strikes",
+  ];
+
+  const items = [
+    ...diplomacyCases.map((t, i) => story('bbc', t, { id: `live-dip-${i}`, minsAgo: 10 + i })),
+    ...riskCases.map((t, i) => story('dw', t, { id: `live-risk-${i}`, minsAgo: 20 + i })),
+    ...conflictCases.map((t, i) => story('france24', t, { id: `live-con-${i}`, severity: 'high', minsAgo: 5 + i })),
+    ...excludedCases.map((t, i) => story('aljazeera', t, {
+      id: `live-exc-${i}`,
+      severity: 'high',
+      summary: 'Background coverage after US airstrikes and sanctions debate.',
+      minsAgo: 30 + i,
+    })),
+  ];
+
+  const out = buildIntelligence(items, { now: NOW, hours: 24 });
+  assert.deepEqual(out.lanes.diplomacy.map((r) => r.story.id).sort(), diplomacyCases.map((_, i) => `live-dip-${i}`).sort());
+  assert.deepEqual(out.lanes.risk.map((r) => r.story.id).sort(), riskCases.map((_, i) => `live-risk-${i}`).sort());
+  assert.deepEqual(out.lanes.conflict.map((r) => r.story.id).sort(), conflictCases.map((_, i) => `live-con-${i}`).sort());
+  assert.equal(out.lanes.conflict.find((r) => r.story.id === 'live-con-0')?.reason, 'Headline describes a missile strike');
+  assert.equal(out.total, diplomacyCases.length + riskCases.length + conflictCases.length);
+});
+
+test('guards domestic, labor, procurement and business wording while catching border talks, security guarantees and drone warnings', () => {
+  const falsePositives = [
+    'Heat intensifies in the southwest',
+    'Cabinet approves artillery purchases',
+    'City opens talks with teachers over wages',
+    'Two schools hold talks on zoning',
+    'State regulators impose sanctions on accounting firm',
+    'Workers threaten strike over working conditions',
+    'Company cuts ties with supplier after accounting scandal',
+  ];
+  const positives = [
+    ['India and China resume border talks', 'diplomacy'],
+    ['Foreign ministers meet to discuss security guarantees', 'diplomacy'],
+    ['Military warns of possible drone strikes', 'risk'],
+  ];
+
+  const items = [
+    ...falsePositives.map((t, i) => story('bbc', t, { id: `live-fp-${i}`, severity: 'high', minsAgo: 10 + i })),
+    ...positives.map(([t], i) => story('dw', t, { id: `live-pos-${i}`, severity: 'medium', minsAgo: 20 + i })),
+  ];
+
+  const out = buildIntelligence(items, { now: NOW, hours: 24 });
+  assert.equal(out.total, positives.length, `unexpected matches: ${JSON.stringify(out.lanes, null, 2)}`);
+  for (const [idx, [, lane]] of positives.entries()) {
+    assert.ok(out.lanes[lane].some((r) => r.story.id === `live-pos-${idx}`), `expected live-pos-${idx} in ${lane}`);
+  }
+});
+
+test('counts multi-feed publishers once and separates official sources', () => {
+  const bbc = story('bbc', 'Sanctions imposed on shipping network', {
+    id: 'live-p1', group: 'g1', minsAgo: 15, link: 'https://www.bbc.co.uk/news/s1',
+  });
+  const mundo = story('mundo', 'Sanciones contra red de buques', {
+    id: 'live-p2', group: 'g1', minsAgo: 20, link: 'https://www.bbc.com/mundo/s1',
+  });
+  const un = story('un', 'Security Council discusses shipping sanctions', {
+    id: 'live-p3', group: 'g1', minsAgo: 25, link: 'https://news.un.org/en/story/s1',
+  });
+  const fcdo = story('fcdo', 'UK imposes new sanctions on shipping firm', {
+    id: 'live-p4', group: 'g2', minsAgo: 10, link: 'https://www.gov.uk/government/news/s2',
+  });
+
+  const out = buildIntelligence([bbc, mundo, un, fcdo], { now: NOW, hours: 24 });
+  assert.equal(out.publishers, 1, 'BBC and BBC Mundo count as one publisher');
+  assert.equal(out.official, 2, 'UN News and UK Foreign Office count as two official sources');
+  const groupedRow = out.lanes.risk.find((r) => r.story.id === 'live-p1');
+  assert.equal(groupedRow.publishers, 1);
+  assert.equal(groupedRow.official, 1);
+});
+
+test('avoids single place crowding out other places in top ranked slots and builds accurate bins', () => {
+  const cuba = { name: 'Cuba', lat: 21.7, lng: -79 };
+  const ukraine = { name: 'Ukraine', lat: 49, lng: 32 };
+  const sudan = { name: 'Sudan', lat: 15.5, lng: 30 };
+
+  const items = [
+    story('bbc', 'Airstrikes hit base in Cuba', { id: 'live-c1', place: cuba, severity: 'high', minsAgo: 5 }),
+    story('dw', 'Missile strikes hit port in Cuba', { id: 'live-c2', place: cuba, severity: 'high', minsAgo: 6 }),
+    story('france24', 'Artillery shelling hits depot in Cuba', { id: 'live-c3', place: cuba, severity: 'high', minsAgo: 7 }),
+    story('aljazeera', 'Drone strikes hit refinery in Ukraine', { id: 'live-u1', place: ukraine, severity: 'high', minsAgo: 90 }),
+    story('bbc', 'Heavy fighting reported in Sudan offensive', { id: 'live-s1', place: sudan, severity: 'medium', minsAgo: 100 }),
+  ];
+
+  const out = buildIntelligence(items, { now: NOW, hours: 6 });
+  const top3Places = out.lanes.conflict.slice(0, 3).map((r) => r.place);
+  assert.ok(new Set(top3Places).size >= 2, `expected diverse places in top 3, got ${top3Places.join(', ')}`);
+  assert.deepEqual(out.places[0], { name: 'Cuba', count: 3 });
+
+  // Boundary bin placement: oldest boundary (windowStart + 1ms) -> bin 0, exact now -> bin 11.
+  const boundary = buildIntelligence([
+    story('bbc', 'Airstrikes hit site one', { id: 'live-old', publishedAt: NOW - 6 * HOUR + 1 }),
+    story('dw', 'Airstrikes hit site two', { id: 'live-edge-out', publishedAt: NOW - 6 * HOUR }),
+    story('france24', 'Airstrikes hit site three', { id: 'live-now', publishedAt: NOW }),
+  ], { now: NOW, hours: 6 });
+  assert.equal(boundary.total, 2);
+  assert.equal(boundary.bins[0], 1);
+  assert.equal(boundary.bins[11], 1);
+  assert.equal(boundary.bins.reduce((a, b) => a + b, 0), 2);
+});

@@ -30,3 +30,7 @@ Live opens first on a bare visit with no stored preference. An explicit `?mode=d
 Death toll comparison requires explicit death wording after verbs such as `deja` so injured, displaced, or legislative counts (`kills 3 proposals`) are never treated as deaths.
 
 When `/api/news/status` provides measured `sources[].latency`, Meridian shows median publication-to-detection timing inside unobtrusive expandable source details. When no new timed items have been observed in the current run, Meridian states that delay is not measured yet.
+
+## Intelligence lanes
+
+`src/intelligence/analysis.js` exports `buildIntelligence(items, { now, hours, sources })` for rolling 6, 24, and 48 hour windows over combined grouped live and archive items. `src/intelligence/signals.js` applies conservative English and Spanish keyword rules with headline priority and reuses `explainSeverity` literal masking to ignore figurative, negated, denied, hypothetical, historical, drill, court aftermath, sports, crime, and routine market wording. Each selected story enters at most one lane (`conflict`, `risk`, or `diplomacy`), excludes stale, demo, undated, date-only, future, and duplicate canonical items, and preserves current stories over matching archived copies. Ranking weighs evidence source, recency, estimated severity, and publisher variety while penalizing repeated places in top slots. The 12 returned `bins` represent coverage by publication time only and never claim event counts, verification, or trend.
