@@ -29,7 +29,7 @@ import { compareCoverage, describeWording, latencyDetail } from './lib/provenanc
 import { keepPlace, paint } from './lib/redraw.js';
 import { createMap, insetMarkup } from './map.js';
 import { buildIntelligence } from './intelligence/analysis.js';
-import { renderIntelligenceDashboard } from './intelligence/view.js';
+import { lastSuccessfulCheck, renderIntelligenceDashboard } from './intelligence/view.js';
 
 const $ = (selector) => document.querySelector(selector);
 const LOAD_LIMIT = 30e3; // A silent server must not hold up later checks.
@@ -164,6 +164,12 @@ function shownSource() {
   return name === 'map' || name === 'briefings' || name === 'intelligence' ? state.mode : null;
 }
 
+/** The longest hint that fits the search box at this width. The header rules in styles.css leave room for it. */
+function searchPlaceholder() {
+  if (innerWidth <= 1150) return 'Search';
+  return innerWidth <= 1400 || route().name === 'story' ? 'Search Meridian' : 'Search the world, topics, or places';
+}
+
 function renderHeader() {
   const { name } = route();
   const link = (href, label, current) => html`<a href="${href}" ${current ? raw('aria-current="page"') : ''}>${label}</a>`;
@@ -186,7 +192,7 @@ function renderHeader() {
     <div class="search" role="search">
       ${icons.search}
       <input id="search" type="search" autocomplete="off" value="${state.query}" aria-label="Search stories, places and terms"
-        placeholder="${innerWidth <= 860 ? 'Search' : innerWidth <= 1400 || guide ? 'Search Meridian' : 'Search the world, topics, or places'}" />
+        placeholder="${searchPlaceholder()}" />
       <div class="results" id="results" hidden></div>
     </div>
     ${watch.headerButton()}
@@ -508,7 +514,7 @@ function renderIntelligence() {
     : { total: 0, publishers: 0, official: 0, lanes: { conflict: [], risk: [], diplomacy: [] }, places: [], bins: Array(12).fill(0) };
   const stale = live.sources.some((source) => source.stale);
   const freshness = {
-    checkedAt: live.checkedAt,
+    checkedAt: lastSuccessfulCheck(live.sources), // live.checkedAt also moves when a load fails.
     error: live.error,
     stale,
     sources: live.sources,
@@ -523,6 +529,7 @@ function renderIntelligence() {
     expanded: intelligenceExpanded,
     freshness,
     methodologyOpen: intelligenceMethodologyOpen,
+    sourcesOpen: intelligenceSourcesOpen,
   });
 }
 
@@ -548,6 +555,7 @@ let shown = null;
 let listTop = 0; // Where the reader left the story list, for the way back from a guide.
 const intelligenceExpanded = {};
 let intelligenceMethodologyOpen = false;
+let intelligenceSourcesOpen = false;
 
 function render() {
   const { name, id } = route();
@@ -756,6 +764,9 @@ document.addEventListener('toggle', (event) => {
   if (event.target.matches?.('.intel-methodology')) {
     intelligenceMethodologyOpen = event.target.open;
   }
+  if (event.target.matches?.('.intel-source-freshness')) {
+    intelligenceSourcesOpen = event.target.open;
+  }
 }, true);
 
 document.addEventListener('change', (event) => {
@@ -808,7 +819,11 @@ document.addEventListener('keydown', (event) => {
 let resizeTimer = 0;
 addEventListener('resize', () => {
   clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => { if (shown !== 'pages') map.resize(); }, 150);
+  resizeTimer = setTimeout(() => {
+    const search = $('#search');
+    if (search) search.placeholder = searchPlaceholder();
+    if (shown !== 'pages') map.resize();
+  }, 150);
 });
 addEventListener('hashchange', render);
 

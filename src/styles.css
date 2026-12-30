@@ -44,6 +44,7 @@ svg { display: block; flex: none; }
 .search:focus-within { border-color: var(--blue); box-shadow: 0 0 0 2px #1d73e844; }
 .search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: 400 16px/1.2 var(--ui); }
 .search input::placeholder { color: #57616c; opacity: 1; }
+.search input:placeholder-shown::-webkit-search-cancel-button { display: none; } /* Otherwise it takes room from the placeholder. */
 .results { position: absolute; inset: calc(100% + 8px) 0 auto; max-height: min(70vh, 560px); overflow: auto; padding: 10px; border-radius: 10px; background: #fff; color: var(--ink); box-shadow: 0 10px 34px #0b1b3640; }
 .results h2 { padding: 8px 10px 4px; font: 600 13px/1.4 var(--ui); color: var(--soft); }
 .results a { display: flex; gap: 10px; padding: 8px 10px; border-radius: 6px; font-size: 16px; line-height: 1.3; text-decoration: none; }
@@ -51,14 +52,8 @@ svg { display: block; flex: none; }
 .results .dot { margin-top: 5px; }
 .results small { display: block; font: 400 13px/1.4 var(--ui); color: var(--soft); }
 .results p { padding: 10px; }
-.saved-link { display: grid; place-items: center; width: 44px; height: 44px; margin: 0 -8px 0 12px; }
+.saved-link { display: grid; flex: none; place-items: center; width: 44px; height: 44px; margin: 0 -8px 0 12px; }
 .saved-link[aria-current] path { fill: currentColor; }
-
-/* Intelligence navigation shares the existing responsive header contract. */
-.pages.intelligence #page {
-  height: 100%;
-  overflow: hidden;
-}
 
 /* Layout */
 main { position: relative; min-height: 0; outline: none; }
@@ -256,6 +251,8 @@ article.guide .fine + .label-heading { margin-top: 15px; }
 
 /* Pages */
 .page { position: absolute; inset: 0; overflow-y: auto; padding: 44px max(26px, calc((100% - 1240px) / 2)) 80px; background: #fff; }
+/* The intelligence dashboard is denser than the reading pages. */
+.page:has(> .intelligence-page) { padding-top: 16px; padding-bottom: 48px; }
 .page h1 { color: var(--navy); font: 700 52px/1.1 var(--display); letter-spacing: -0.028em; }
 .intro { max-width: 60ch; margin: 10px 0 26px; font-size: 18px; color: var(--soft); }
 .page .source { max-width: 760px; margin-bottom: 26px; }
@@ -284,8 +281,11 @@ article.guide .fine + .label-heading { margin-top: 15px; }
 .glossary .why { color: var(--soft); }
 .glossary a { color: #0b4eae; }
 
-@media (max-width: 1340px) {
+/* The widths below leave room for the placeholder that searchPlaceholder() in main.js picks. */
+@media (max-width: 1560px) {
   .top nav { gap: 26px; margin-left: 18px; padding-left: 20px; font-size: 19px; }
+}
+@media (max-width: 1340px) {
   .guide .top nav { gap: 28px; padding-right: 20px; }
   .guide .top { padding-left: 24px; }
   .search { width: 280px; margin-left: 20px; flex: 0 1 280px; margin-left: auto; }
@@ -296,10 +296,17 @@ article.guide .fine + .label-heading { margin-top: 15px; }
   .source .source-now { font-size: 14px; }
   .inset { width: 200px; height: 108px; }
 }
+@media (max-width: 1290px) {
+  .brand { font-size: 32px; gap: 9px; }
+  .globe { width: 32px; height: 32px; }
+  .top nav { gap: 18px; font-size: 17px; }
+}
 @media (max-width: 1080px) {
+  .top { padding-left: 18px; }
   .brand, .guide .brand { font-size: 32px; gap: 9px; }
   .globe, .guide .globe { width: 32px; height: 32px; }
   .top nav, .guide .top nav { gap: 18px; font-size: 17px; }
+  .top nav { gap: 14px; margin-left: 12px; padding-left: 14px; font-size: 16px; }
   .search, .guide .search { flex: 0 1 190px; }
   .guide .modes { margin-left: 14px; }
   article.guide { width: 400px; }
@@ -377,6 +384,20 @@ article.guide .fine + .label-heading { margin-top: 15px; }
   .card strong { font-size: 19px; }
 }
 @media (min-width: 861px) { .world .top nav, .pages .top nav { margin-right: 20px; } }
+/* Narrow desktop windows: the whole header stays in one row. Search widens over the links while it is used.
+   Country pages have no Saved link and enough room, so they keep the common header. */
+@media (min-width: 861px) and (max-width: 1023px) {
+  :is(.world, .pages) .top:has(.saved-link) { padding: 0 12px 0 14px; }
+  :is(.world, .pages) .top:has(.saved-link) .brand { gap: 7px; font-size: 26px; }
+  :is(.world, .pages) .top:has(.saved-link) .globe { width: 26px; height: 26px; }
+  :is(.world, .pages) .top:has(.saved-link) .modes { flex: none; margin-left: 8px; font-size: 13px; }
+  :is(.world, .pages) .top:has(.saved-link) .modes button { padding: 5px 6px 6px; }
+  :is(.world, .pages) .top:has(.saved-link) nav { flex: none; gap: 10px; margin: 0 8px; padding-left: 8px; font-size: 15px; }
+  :is(.world, .pages) .top:has(.saved-link) .search { flex: 1 1 0; gap: 8px; margin-left: 0; padding: 0 10px; }
+  :is(.world, .pages) .top:has(.saved-link) .search:focus-within { position: absolute; inset: 0 92px 0 auto; width: 320px; margin: auto 0; }
+  :is(.world, .pages) .top:has(.saved-link) .watch-trigger { margin: 0 0 0 auto; }
+  :is(.world, .pages) .top:has(.saved-link) .saved-link { margin-left: 0; }
+}
 @media (max-width: 860px) { .world .search:not(:focus-within), .pages .search:not(:focus-within) { width: calc(100% - 324px); } } /* Leaves room for four links. */
 @media (max-width: 480px) {
   /* Search shrinks to its icon until it is used. */
