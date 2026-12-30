@@ -2,6 +2,7 @@
 import { byline, safeLink } from '../data/sources.js';
 import { clock, timeAgo } from '../lib/events.js';
 import { html, raw } from '../lib/html.js';
+import { tiesLink } from './ties.js';
 
 export const SHORT_LIST = 4;
 const LANES = { conflict: 'Conflict', risk: 'Emerging risks', diplomacy: 'Diplomacy' };
@@ -66,6 +67,7 @@ export function evidencePanel(assessment, { story, place, disclosed }) {
       ${warnings.length > 0 && html`<ul class="intel-warnings" aria-label="Points to check">${warnings.map((warning) => html`<li>${warning}</li>`)}</ul>`}
       ${group('Official accounts', items.filter((item) => item.official))}
       ${group('Publisher accounts', items.filter((item) => !item.official))}
+      ${tiesLink(story, { id })}
     </div>
   </details>`;
 }

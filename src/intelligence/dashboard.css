@@ -27,6 +27,19 @@
   color: var(--soft);
   font: 400 14px/1.3 var(--ui);
 }
+.intel-map-link {
+  padding: 5px 10px;
+  border: 1px solid #b9c2ca;
+  border-radius: 6px;
+  color: #0b4eae;
+  font: 600 13px/1.2 var(--ui);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.intel-map-link:hover {
+  border-color: #0b4eae;
+  text-decoration: underline;
+}
 .intel-controls,
 .intel-window {
   display: flex;
@@ -318,6 +331,13 @@
 .intel-account-meta { color: var(--soft); }
 .intel-accounts .intel-account-meta { display: block; }
 .intel-accounts .intel-cues { margin-top: 3px; }
+/* Also used in story guides */
+.ties-link { font: 400 13px/1.45 var(--ui); }
+.ties-link a { color: #0b4eae; font-weight: 600; text-decoration-thickness: 1px; }
+.ties-link span { margin-left: 6px; color: var(--soft); }
+.intel-evidence-body .ties-link { margin-top: 9px; }
+.guide-scroll .ties-link { margin-top: 18px; font-size: 15px; }
+.guide-scroll .ties-link a { color: #1c4b2b; }
 .intel-related li {
   display: grid;
   grid-template-columns: 96px minmax(0, 1fr);
@@ -588,7 +608,7 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     grid-template-rows: repeat(2, auto);
   }
-  .intel-kicker { flex-basis: 100%; }
+  .intel-kicker { flex-basis: 100%; order: 1; } /* The map link stays beside the title. */
   .intel-lanes { gap: 22px; }
   .intel-lane header h2 { font-size: 22px; }
   .intel-row.is-lead h3 { font-size: 23px; }

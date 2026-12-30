@@ -32,6 +32,7 @@ import { buildIntelligence } from './intelligence/analysis.js';
 import { selectDevelopments, SHORT_LIST } from './intelligence/briefing-view.js';
 import { buildChanges } from './intelligence/changes.js';
 import { assessEvidence } from './intelligence/evidence.js';
+import { tiesLink } from './intelligence/ties.js';
 import { isCurrent, lastSuccessfulCheck, renderIntelligenceDashboard } from './intelligence/view.js';
 import { createVisits } from './intelligence/visits.js';
 
@@ -448,6 +449,7 @@ function renderGuide(e) {
         ${live ? html`<p class="fine">${term.why} Term explained by Meridian, not ${sourceName(e.source)}.</p>` : html`<h2 class="label-heading">Why it matters</h2>
         <p>${e.why ?? term.why}</p>`}`
       : html`<h2 class="label-heading">Key term</h2><p>No glossary term matches this headline. <a href="#/glossary">Browse the glossary</a>.</p>`}
+      ${live && tiesLink(e, { id: 'guide-ties', pairOnly: true })}
       ${live && html`<section class="context" id="context" aria-label="Country background"><p class="fine" data-pending>Loading country background…</p></section>`}
     </div>
     <div class="guide-actions">

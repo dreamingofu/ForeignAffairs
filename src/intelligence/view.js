@@ -123,6 +123,7 @@ export function renderIntelligenceDashboard({
       <div class="intel-title">
         <h1 tabindex="-1">Global intelligence</h1>
         <p class="intel-kicker">Automatic report selection</p>
+        <a class="intel-map-link" href="relationships.html" data-id="relationship-map">Relationship map</a>
       </div>
       <div class="intel-controls">
         <p class="intel-freshness"><strong>${status}</strong>${!isLive && html`<span>Illustrative stories only</span>`}</p>
