@@ -2,6 +2,8 @@ import L from 'leaflet';
 import bounds from './data/region-bounds.json';
 import landPath from './data/land-path.json';
 import { shipSvg } from './icons.js';
+import { bindDetail, pressable } from './layers/draw.js';
+import { createLayers } from './layers/index.js';
 import { groupByPlace } from './lib/events.js';
 import { niceScale, offsetPath, pointAlong, smooth } from './lib/geo.js';
 import { esc, html } from './lib/html.js';
@@ -71,6 +73,9 @@ export function createMap(stage, { onOpen, onTilesFailed }) {
   const worldLayer = L.layerGroup();
   const guideLayer = L.layerGroup();
   const pins = new Map();
+  const layers = createLayers(stage, { onChange: () => drawPins() });
+  worldLayer.addLayer(layers.group);
+  let featuredStory = null;
   let regionImage = null;
   let mode = null;
   let guide = null;
@@ -201,6 +206,7 @@ export function createMap(stage, { onOpen, onTilesFailed }) {
     map.invalidateSize({ animate: false, pan: false });
     toggle(worldLayer, next === 'world');
     toggle(guideLayer, next === 'guide');
+    layers.show(next === 'world');
     updateLayers();
     updateFurniture();
   }
@@ -215,21 +221,39 @@ export function createMap(stage, { onOpen, onTilesFailed }) {
   function groupMarker(group, isLead) {
     const [lead] = group;
     const count = group.length;
+    const name = count > 1 ? `${count} stories near ${lead.place.name}` : `${lead.severity ? `${lead.severity} severity` : 'severity not rated'}: ${lead.title}`;
     const marker = L.marker([lead.place.lat, lead.place.lng], {
       icon: icon(`<i class="pulse"></i><b>${count > 1 ? count : ''}</b>`, `pin ${lead.severity ?? 'unrated'}${count > 1 ? ' many' : ''}${isLead ? ' lead' : ''}`, [28, 28]),
-      alt: count > 1 ? `${count} stories near ${lead.place.name}` : `${lead.severity ? `${lead.severity} severity` : 'severity not rated'}: ${lead.title}`,
       zIndexOffset: { high: 200, medium: 100, low: 0 }[lead.severity] ?? 0,
     });
     if (count > 1) {
       const list = document.createElement('div');
       list.className = 'cluster';
       list.innerHTML = html`<strong>${lead.place.name}</strong>${group.map((e) => html`<a href="#/story/${e.id}">${e.title}</a>`)}`;
-      marker.bindPopup(list, { maxWidth: 280 });
-    } else {
-      marker.bindTooltip(esc(lead.title), { direction: 'top', offset: [0, -12], className: 'tip' });
-      marker.on('click', () => onOpen(lead.id));
+      return pressable(bindDetail(marker, () => list, layers.edge), name);
     }
-    return marker;
+    marker.bindTooltip(esc(lead.title), { direction: 'top', offset: [0, -12], className: 'tip' });
+    marker.on('click', () => onOpen(lead.id));
+    return pressable(marker, name, () => onOpen(lead.id));
+  }
+
+  /** Draws the stories whose layers are on. The key holds everything a pin displays, so refreshed content replaces the old pin. */
+  function drawPins() {
+    const groups = new Map(groupByPlace(layers.visible()).map((group) => {
+      const isLead = group.includes(featuredStory);
+      const content = group.map((e) => [e.id, e.title, e.severity, e.place.name]);
+      return [JSON.stringify([isLead, group[0].place.lat, group[0].place.lng, content]), { group, isLead }];
+    }));
+    for (const [key, pin] of pins) {
+      if (!groups.has(key)) { worldLayer.removeLayer(pin); pins.delete(key); }
+    }
+    for (const [key, { group, isLead }] of groups) {
+      if (pins.has(key)) continue;
+      const pin = L.layerGroup([groupMarker(group, isLead)]);
+      if (isLead) pin.addLayer(calloutMarker(featuredStory.place));
+      worldLayer.addLayer(pin);
+      pins.set(key, pin);
+    }
   }
 
   return {
@@ -264,22 +288,9 @@ export function createMap(stage, { onOpen, onTilesFailed }) {
     },
     setView(next) { view = next; updateLayers(); },
     setEvents(events, featured) {
-      // The key holds everything a pin displays, so refreshed content replaces the old pin.
-      const groups = new Map(groupByPlace(events).map((group) => {
-        const isLead = group.includes(featured);
-        const content = group.map((e) => [e.id, e.title, e.severity, e.place.name]);
-        return [JSON.stringify([isLead, group[0].place.lat, group[0].place.lng, content]), { group, isLead }];
-      }));
-      for (const [key, pin] of pins) {
-        if (!groups.has(key)) { worldLayer.removeLayer(pin); pins.delete(key); }
-      }
-      for (const [key, { group, isLead }] of groups) {
-        if (pins.has(key)) continue;
-        const pin = L.layerGroup([groupMarker(group, isLead)]);
-        if (isLead) pin.addLayer(calloutMarker(featured.place));
-        worldLayer.addLayer(pin);
-        pins.set(key, pin);
-      }
+      featuredStory = featured;
+      layers.setEvents(events);
+      drawPins();
     },
     zoomIn: () => map.zoomIn(),
     zoomOut: () => map.zoomOut(),
