@@ -10,6 +10,7 @@ import '../trends/trends.css';
 import { mountTrends } from '../trends/index.js';
 import { mountCountryFollow } from '../watch/country.js';
 import { readPrefs, writePrefs } from '../watch/prefs.js';
+import { syncPushIfActive } from '../watch/push-client.js';
 import { icons } from '../icons.js';
 import { html, raw } from '../lib/html.js';
 import { deepProfiles, pairFor, pairs } from './deep/index.js';
@@ -205,6 +206,10 @@ document.addEventListener('keydown', (event) => {
 });
 
 $('.skip').addEventListener('click', (event) => { event.preventDefault(); $('#content').focus(); });
+document.addEventListener('click', (event) => {
+  if (!event.target.closest?.('.country-follow__button')) return;
+  queueMicrotask(() => { void syncPushIfActive({ prefs: readPrefs() }); });
+});
 addEventListener('hashchange', () => draw());
 draw();
 loadProfiles();

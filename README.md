@@ -111,9 +111,11 @@ To add a source, add an entry to `src/data/sources.js`. It must be RSS 2.0, Atom
 
 Open the bell icon beside Saved stories, or visit `./?mode=live#/watchlist`, to follow countries and subjects in Live news.
 
-Choose countries, subjects or both. Choose India and Sanctions to see only sanctions stories about India. The **Feed** tab shows current matches and alerts, while **Manage** holds countries, subjects, severity threshold, pause state and optional browser notifications.
+Choose countries, subjects or both. Choose India and Sanctions to see only sanctions stories about India. The **Feed** tab shows current matches and alerts, **Daily** shows a rolling 24-hour briefing built from current and archived Live reports, and **Manage** holds countries, subjects, severity threshold, pause state and notification settings. Visit `./?mode=live#/daily` to open the Daily tab directly.
 
-Keep Live open for alerts on reports published within the past two hours. Demo stories, archived reports, stale sources, undated entries and date-only items stay silent. This watchlist stays in your browser with no accounts and no alerts when all Meridian tabs are closed.
+Keep Live open for open-tab alerts on reports published within the past two hours. Demo stories, archived reports, stale sources, undated entries and date-only items stay silent for breaking alerts. Watchlist rules stay in your browser by default.
+
+If this Meridian server has background alerts enabled, **Manage** offers separate opt-in toggles for background breaking alerts and a daily 24-hour briefing alert at a chosen local time. Turning either on registers the minimal `public/meridian-sw.js` service worker and sends your browser push subscription, watchlist rules, schedule and time zone to this server using a random browser-generated device key. Notification text may appear on your lock screen, and pausing or clearing all rules suspends background sends. You can turn either off or remove the device at any time.
 
 ## Country Intelligence
 

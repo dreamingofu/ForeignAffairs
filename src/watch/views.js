@@ -4,6 +4,7 @@ import { icons } from '../icons.js';
 import { eventTime, timeAgo } from '../lib/events.js';
 import { html, raw } from '../lib/html.js';
 import { SUBJECTS } from '../layers/lib.js';
+import { DEFAULT_TIME, defaultZone } from './push-client.js';
 import { alertBadgeText, describeRules, filterCountries, hasRules, unreadCount } from './state.js';
 
 const bellIcon = raw('<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/></svg>');
@@ -99,8 +100,8 @@ export function renderCountryOptions(directory, query, selected) {
 function desktopHelp(permission, desktopOn) {
   if (permission === 'unsupported') return 'Browser notifications are not supported here. In-app alerts still work while a Live tab stays open.';
   if (permission === 'denied') return 'Blocked by browser settings. In-app alerts still work while a Live tab stays open.';
-  if (desktopOn && permission === 'granted') return 'Enabled while a Live Meridian tab stays open, including in the background. No alerts arrive when all tabs are closed.';
-  return 'Optional. Requests browser permission only when you turn this on. Saved only in this browser, with no alerts when all tabs are closed.';
+  if (desktopOn && permission === 'granted') return 'Enabled for desktop alerts while this Live Meridian tab stays open.';
+  return 'Optional open-tab desktop alerts. Optional background alerts in Manage can continue when no tab is open.';
 }
 
 export function renderDesktopControl(prefs, permission) {
@@ -113,10 +114,67 @@ export function renderDesktopControl(prefs, permission) {
   <p class="watch-hint">${desktopHelp(permission, checked)}</p>`;
 }
 
-export function renderDialogShell({ prefs, alerts, currentMatches, directory, query, mode, liveLoaded, permission, activeTab = 'feed' }) {
+export function renderPushControls({ pushConfig, pushAvailability, pushStatus, pushBusy, prefs }) {
+  const cfg = pushConfig ?? { token: '', breaking: false, daily: false, time: DEFAULT_TIME, zone: defaultZone() };
+  const avail = pushAvailability ?? { available: true, reason: 'idle', message: '' };
+  const canToggle = !pushBusy && (avail.available || cfg.breaking || cfg.daily);
+  const hasActive = Boolean(cfg.breaking || cfg.daily);
+  const statusText = pushStatus?.message || (!avail.available ? avail.message : '');
+  const statusError = Boolean(pushStatus?.error || (!avail.available && avail.reason !== 'idle' && avail.reason !== 'checking'));
+  const pauseNote = prefs?.paused || !hasRules(prefs ?? { countries: [], subjects: [] })
+    ? ' Background sends stay suspended while paused or while no rules are set.'
+    : '';
+  return html`<div class="watch-push-card">
+    <p class="watch-push-heading"><strong>Alerts when this tab is closed</strong></p>
+    <label class="watch-toggle">
+      <input type="checkbox" data-watch-push-breaking ${cfg.breaking ? raw('checked') : ''} ${canToggle ? '' : raw('disabled')} />
+      <span>Background breaking alerts</span>
+    </label>
+    <label class="watch-toggle">
+      <input type="checkbox" data-watch-push-daily ${cfg.daily ? raw('checked') : ''} ${canToggle ? '' : raw('disabled')} />
+      <span>Daily 24-hour briefing alert</span>
+    </label>
+    <div class="watch-push-schedule">
+      <div>
+        <label for="watch-push-time">Daily alert time</label>
+        <input id="watch-push-time" type="time" data-watch-push-time value="${cfg.time}" ${pushBusy ? raw('disabled') : ''} />
+      </div>
+      <div class="watch-push-zone" aria-label="Detected time zone">${cfg.zone}</div>
+    </div>
+    <p class="watch-push-consent">Turning on either option sends your browser push subscription, watchlist rules, schedule and time zone to this Meridian server. Notification text may appear on your lock screen. A random device key stays in this browser so you can update or remove this device.${pauseNote}</p>
+    ${statusText && html`<p class="watch-push-status ${statusError ? 'is-error' : ''}" role="status" aria-live="polite">${statusText}</p>`}
+    ${(hasActive || cfg.token) && html`<div class="watch-push-actions">
+      <button type="button" class="watch-push-remove" data-watch-action="push-remove" ${pushBusy ? raw('disabled') : ''}>Remove this device</button>
+    </div>`}
+  </div>`;
+}
+
+export function renderDailySlot({ mode, dailyMarkup }) {
+  if (mode !== 'live') {
+    return html`<p class="watch-empty">Switch to Live news to view your rolling 24-hour daily briefing.</p>`;
+  }
+  return dailyMarkup ?? html`<p class="watch-empty">Waiting for the live feed to answer.</p>`;
+}
+
+export function renderDialogShell({
+  prefs,
+  alerts,
+  currentMatches,
+  directory,
+  query,
+  mode,
+  liveLoaded,
+  permission,
+  activeTab = 'feed',
+  dailyMarkup = null,
+  pushConfig = null,
+  pushAvailability = null,
+  pushStatus = null,
+  pushBusy = false,
+}) {
   const unread = unreadCount(alerts);
   const ruleCount = prefs.countries.length + prefs.subjects.length;
-  const tab = activeTab === 'manage' ? 'manage' : 'feed';
+  const tab = ['feed', 'daily', 'manage'].includes(activeTab) ? activeTab : 'feed';
   return html`<div class="watch-drawer-head">
     <div class="watch-title-group">
       <h1 id="watch-title">Watchlist</h1>
@@ -130,6 +188,9 @@ export function renderDialogShell({ prefs, alerts, currentMatches, directory, qu
     <button type="button" role="tab" id="watch-tab-feed" class="watch-tab" data-watch-tab="feed" aria-controls="watch-panel-feed" aria-selected="${String(tab === 'feed')}" aria-label="${unread > 0 ? `Feed, ${unread} unread` : 'Feed'}" tabindex="${tab === 'feed' ? '0' : '-1'}">
       Feed ${unread > 0 && html`<span class="watch-tab-badge" data-watch-slot="tab-unread" aria-hidden="true">${unread}</span>`}
     </button>
+    <button type="button" role="tab" id="watch-tab-daily" class="watch-tab" data-watch-tab="daily" aria-controls="watch-panel-daily" aria-selected="${String(tab === 'daily')}" tabindex="${tab === 'daily' ? '0' : '-1'}">
+      Daily
+    </button>
     <button type="button" role="tab" id="watch-tab-manage" class="watch-tab" data-watch-tab="manage" aria-controls="watch-panel-manage" aria-selected="${String(tab === 'manage')}" tabindex="${tab === 'manage' ? '0' : '-1'}">
       Manage ${ruleCount > 0 && html`<span class="watch-tab-count" data-watch-slot="tab-rules">${ruleCount}</span>`}
     </button>
@@ -137,7 +198,7 @@ export function renderDialogShell({ prefs, alerts, currentMatches, directory, qu
   <div class="watch-drawer-body">
     <div class="watch-scope" data-watch-slot="scope">
       <p><strong>${prefs.paused ? 'Alerts paused.' : describeRules(prefs, directory)}</strong></p>
-      <p class="watch-hint">This watchlist stays in your browser. Keep Live open for alerts on reports from the past two hours.</p>
+      <p class="watch-hint">Watchlist rules stay in this browser by default. Keep Live open for alerts on reports from the past two hours, or opt in to background alerts in Manage to receive them without an open tab.</p>
     </div>
 
     <div id="watch-panel-feed" role="tabpanel" aria-labelledby="watch-tab-feed" ${tab === 'feed' ? '' : raw('hidden')}>
@@ -148,6 +209,10 @@ export function renderDialogShell({ prefs, alerts, currentMatches, directory, qu
       <section class="watch-section" data-watch-slot="matches" aria-label="Current live matches">
         ${renderMatchesSlot({ currentMatches, prefs, mode, liveLoaded })}
       </section>
+    </div>
+
+    <div id="watch-panel-daily" role="tabpanel" aria-labelledby="watch-tab-daily" ${tab === 'daily' ? '' : raw('hidden')}>
+      <div data-watch-slot="daily">${renderDailySlot({ mode, dailyMarkup })}</div>
     </div>
 
     <div id="watch-panel-manage" role="tabpanel" aria-labelledby="watch-tab-manage" ${tab === 'manage' ? '' : raw('hidden')}>
@@ -191,6 +256,9 @@ export function renderDialogShell({ prefs, alerts, currentMatches, directory, qu
         </div>
         <div class="watch-field" data-watch-slot="desktop">
           ${renderDesktopControl(prefs, permission)}
+        </div>
+        <div class="watch-field" data-watch-slot="push">
+          ${renderPushControls({ pushConfig, pushAvailability, pushStatus, pushBusy, prefs })}
         </div>
         <div class="watch-footer-actions">
           <button type="button" class="watch-link-btn" data-watch-action="clear-rules" ${hasRules(prefs) ? '' : raw('disabled')}>Clear all rules</button>

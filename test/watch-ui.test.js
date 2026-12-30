@@ -388,8 +388,9 @@ test('watch views render escaped markup, clear empty states and accessible contr
   assert.match(shell, /id="watch-title"/);
   const scopeBlock = shell.slice(shell.indexOf('data-watch-slot="scope"'), shell.indexOf('id="watch-panel-feed"'));
   assert.doesNotMatch(scopeBlock, /Choose India and Sanctions/);
-  assert.match(scopeBlock, /This watchlist stays in your browser\./);
-  assert.match(scopeBlock, /Keep Live open for alerts on reports from the past two hours\./);
+  assert.match(scopeBlock, /Watchlist rules stay in this browser by default\./);
+  assert.match(scopeBlock, /Keep Live open for alerts on reports from the past two hours/);
+  assert.match(scopeBlock, /without an open tab/);
   const manageBlock = shell.slice(shell.indexOf('id="watch-panel-manage"'));
   assert.match(manageBlock, /any picked country/i);
   assert.match(manageBlock, /any picked subject/i);
@@ -412,14 +413,22 @@ test('watch views render escaped markup, clear empty states and accessible contr
   assert.match(toast, /BBC News/);
   assert.match(toast, /High severity \(estimated\)/);
 
-  // Dialog splits Feed and Manage tabs, avoids autofocus, hides empty-query suggestions.
+  // Dialog splits Feed, Daily and Manage tabs, avoids autofocus, hides empty-query suggestions.
   assert.match(shell, /role="tablist"/);
   assert.match(shell, /id="watch-tab-feed"/);
+  assert.match(shell, /id="watch-tab-daily"/);
   assert.match(shell, /id="watch-tab-manage"/);
   assert.match(shell, /id="watch-panel-feed"/);
+  assert.match(shell, /id="watch-panel-daily"/);
   assert.match(shell, /id="watch-panel-manage"/);
   assert.doesNotMatch(shell, /autofocus/i);
   assert.doesNotMatch(shell, /data-watch-add-country=/);
+  // Manage panel exposes deliberate separate background opt-ins, schedule and consent.
+  assert.match(shell, /data-watch-push-breaking/);
+  assert.match(shell, /data-watch-push-daily/);
+  assert.match(shell, /data-watch-push-time/);
+  assert.match(shell, /lock screen/i);
+  assert.match(shell, /America\/|UTC|[A-Za-z]+\/[A-Za-z_]+/);
 });
 
 test('concurrent desktop dispatch serializes via navigator.locks and emits only one notification', async () => {
@@ -512,6 +521,9 @@ test('main.js uses a shorter search placeholder at 1280px so the bell never crop
 test('watch UI imports exact engine contract, rebaselines on prefs change and syncs memory', () => {
   const uiSource = readFileSync(new URL('../src/watch/ui.js', import.meta.url), 'utf8');
   assert.match(uiSource, /import\s+\{\s*advance,\s*matches\s*\}\s+from\s+'\.\/engine\.js'/);
+  assert.match(uiSource, /import\s+\{\s*renderDaily\s*\}\s+from\s+'\.\/daily-view\.js'/);
+  assert.match(uiSource, /import\s+'\.\/daily\.css'/);
+  assert.match(uiSource, /import\s+'\.\/push\.css'/);
   assert.equal((uiSource.match(/requestPermission/g) ?? []).length, 2, 'requestPermission should appear only in the toggle guard and direct call');
   assert.match(uiSource, /Direct user gesture only/);
   assert.match(uiSource, /withStaleSources/);
@@ -520,6 +532,13 @@ test('watch UI imports exact engine contract, rebaselines on prefs change and sy
   assert.match(uiSource, /rebaselineEngine/);
   assert.match(uiSource, /syncRuleControls/);
   assert.match(uiSource, /dialog\.close\(\)/);
+  // Open-tab desktop alerts are suppressed when background breaking push is active.
+  assert.match(uiSource, /readPushConfig\(\)\.breaking/);
+  // Daily markup is only computed when the Daily tab is active.
+  assert.match(uiSource, /if \(mode !== 'live' \|\| activeTab !== 'daily'\) return null;/);
+  // Retries pending push sync/delete on online event and subscribes cross-tab push config.
+  assert.match(uiSource, /retryPendingPush/);
+  assert.match(uiSource, /subscribePushConfig/);
 });
 
 test('withStaleSources marks only items from stale sources without mutating originals', () => {
@@ -541,10 +560,11 @@ test('withStaleSources marks only items from stale sources without mutating orig
   assert.deepEqual(withStaleSources(null, sources), []);
 });
 
-test('main.js opens watchlist from #/watchlist, closes back to #/ and passes live.sources', () => {
+test('main.js opens watchlist from #/watchlist, closes back to #/ and passes live.sources and live.all', () => {
   const mainSource = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
   assert.match(mainSource, /isWatchlist/);
+  assert.match(mainSource, /parseDailyRoute/);
   assert.match(mainSource, /'#\/'/);
   assert.match(mainSource, /history\.replaceState/);
-  assert.match(mainSource, /watch\.updateLive\(live\.items,\s*\{\s*mode:\s*state\.mode,\s*liveLoaded:\s*!live\.error,\s*sources:\s*live\.sources\s*\}\)/);
+  assert.match(mainSource, /watch\.updateLive\(live\.items,\s*\{\s*mode:\s*state\.mode,\s*liveLoaded:\s*!live\.error,\s*sources:\s*live\.sources,\s*allItems:\s*live\.all\s*\}\)/);
 });
