@@ -7,20 +7,20 @@ import { isCurrent, lastSuccessfulCheck } from './view.js';
 
 const LIMIT = 5;
 const DAY = 24 * 3600e3;
-const LANES = { conflict: 'Conflict', risk: 'Emerging risks', diplomacy: 'Diplomacy' };
+export const LANES = { conflict: 'Conflict', risk: 'Emerging risks', diplomacy: 'Diplomacy' };
 const SEVERITY = { high: 'High', medium: 'Medium', low: 'Low' };
 const inWords = new Intl.ListFormat('en-GB');
 const nothing = () => '';
 const ALL = html`<a href="#/briefings/all">All headlines</a>`;
 
-/** The two pages of Briefings. `current` is "daily" or "all". */
+/** The three pages of Briefings. `current` is "daily", "all" or "archive". */
 export function briefingTabs(current) {
   const tab = (id, href, label) => html`<a href="${href}" ${id === current ? raw('aria-current="page"') : ''}>${label}</a>`;
-  return html`<nav class="daily-tabs" aria-label="Briefings">${tab('daily', '#/briefings', 'Daily briefing')}${tab('all', '#/briefings/all', 'All headlines')}</nav>`;
+  return html`<nav class="daily-tabs" aria-label="Briefings">${tab('daily', '#/briefings', 'Daily briefing')}${tab('all', '#/briefings/all', 'All headlines')}${tab('archive', '#/briefings/archive', 'Archive')}</nav>`;
 }
 
 /** Each story once, whatever headline its group has, and never more than the page is made for. */
-function shortlist(rows) {
+export function shortlist(rows) {
   const seen = new Set();
   return (Array.isArray(rows) ? rows : []).filter((row) => {
     if (!row?.story?.id) return false;
@@ -48,7 +48,7 @@ function archiveGap(archive, { sources, now }) {
 }
 
 /** What the reader can rely on now. The full state of each source is on the page of all headlines. */
-function status({ isLive, sources, error, message, loading, refreshing, now, rows, archiveState }) {
+export function status({ isLive, sources, error, message, loading, refreshing, now, rows, archiveState }) {
   if (!isLive) {
     return html`<div class="daily-status is-demo"><p><strong>Example briefing.</strong> These stories are invented to show how the page works. They are not news.
       <button type="button" data-action="mode" data-mode="live">Switch to Live</button></p></div>`;
@@ -137,8 +137,15 @@ export function followUp({ reason, evidence }, asked = new Set()) {
   return questions.find((question) => !asked.has(question)) ?? questions[0];
 }
 
+/** The questions of an edition, by row. Rows with a point of their own need none. */
+export function questionsFor(rows) {
+  const questions = new Map();
+  for (const row of rows) if (!row.point?.text) questions.set(row, followUp(row, new Set(questions.values())));
+  return questions;
+}
+
 /** General background, kept in a box of its own so that it is not read as part of the report. */
-function analysis(point, question) {
+export function analysis(point, question) {
   if (!point?.text && !question) return '';
   const watch = point?.text ? point.watch : question;
   return html`<div class="daily-analysis" role="group" aria-label="General analysis by Meridian">
@@ -150,7 +157,7 @@ function analysis(point, question) {
 }
 
 /** The reasons of signals.js start with "Headline" or "Summary". Any other reason is shown as it is. */
-function selection(reason) {
+export function selection(reason) {
   const [, from, rest] = reason.match(/^(Headline|Summary) (.+?)\.?$/) ?? [];
   if (from) return `Selected because the ${from.toLowerCase()} ${rest}.`;
   return /[.!?]$/.test(reason) ? reason : `${reason}.`;
@@ -204,8 +211,7 @@ export function dailyParts({
   const rows = shortlist(data?.rows);
   // Zero is a finding only when the last check worked and a source is current. Stories kept from an earlier check still count.
   const observed = Boolean(data) && (rows.length > 0 || data.total > 0 || (!error && sources.some(isCurrent)));
-  const questions = new Map();
-  if (isLive) for (const row of rows) if (!row.point?.text) questions.set(row, followUp(row, new Set(questions.values())));
+  const questions = isLive ? questionsFor(rows) : new Map();
   const options = { isLive, data, rows, now, sources, error, message, loading, refreshing, observed, disclosed, save, credit, archive, archiveState, questions };
   const [lead, ...rest] = rows;
   return {

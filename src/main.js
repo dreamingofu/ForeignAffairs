@@ -6,6 +6,7 @@ import '@fontsource-variable/noto-sans';
 import './styles.css';
 import './intelligence/dashboard.css';
 import './intelligence/daily.css';
+import './intelligence/history.css';
 import './context/context.css';
 import './watch/watch.css';
 import { parseDailyRoute } from './watch/push-client.js';
@@ -34,6 +35,8 @@ import { selectDevelopments, SHORT_LIST } from './intelligence/briefing-view.js'
 import { buildChanges } from './intelligence/changes.js';
 import { buildDaily } from './intelligence/daily.js';
 import { briefingTabs, dailyParts } from './intelligence/daily-view.js';
+import { buildHistory } from './intelligence/history.js';
+import { editionNames, historyParts, readDates } from './intelligence/history-view.js';
 import { assessEvidence } from './intelligence/evidence.js';
 import { tiesLink } from './intelligence/ties.js';
 import { isCurrent, lastSuccessfulCheck, renderIntelligenceDashboard } from './intelligence/view.js';
@@ -70,8 +73,8 @@ const savedCopy = (id) => {
 const findEvent = (id) => demoEvents.find((e) => e.id === id) ?? liveStory(id) ?? savedCopy(id);
 const isLive = (e) => e.id.startsWith('live-');
 const route = () => {
-  const [name = '', id = ''] = location.hash.replace(/^#\/?/, '').split('/');
-  return { name: ['story', 'briefings', 'intelligence', 'learn', 'glossary', 'saved'].includes(name) ? name : 'map', id };
+  const [name = '', id = '', ...rest] = location.hash.replace(/^#\/?/, '').split('/');
+  return { name: ['story', 'briefings', 'intelligence', 'learn', 'glossary', 'saved'].includes(name) ? name : 'map', id, rest };
 };
 const isWatchlist = () => location.hash.replace(/^#\/?/, '').split('/')[0] === 'watchlist';
 const isWatchOverlay = () => isWatchlist() || parseDailyRoute(location.hash).open;
@@ -539,8 +542,35 @@ function renderDaily() {
   }));
 }
 
-const isDaily = () => route().name === 'briefings' && route().id !== 'all';
-const renderBriefingsPage = () => (route().id === 'all' ? renderBriefings(false) : renderDaily());
+/** Two completed days, rebuilt from the headlines that are already here. The address holds their dates. */
+function renderHistory() {
+  const { live } = state;
+  const isLiveMode = state.mode === 'live';
+  const now = Date.now();
+  const loading = isLiveMode && !live.checkedAt;
+  const { day, compare } = readDates(route().rest);
+  historyShown = isLiveMode && !loading
+    ? buildHistory(live.all, { now, sources: live.sources, archive: live.archive, error: live.error, day, compare }) : null;
+  paint($('#page'), historyParts({
+    data: historyShown,
+    mode: state.mode,
+    now,
+    sources: live.sources,
+    error: live.error,
+    message: isLiveMode ? liveMessage(live, updates.connection) : '',
+    loading,
+    refreshing: live.refreshing,
+    requested: route().rest,
+    disclosed: intelligenceDisclosed,
+    save: saveButton,
+    credit: (story) => authorCredit(story) && html`<span>${authorCredit(story)}</span>`,
+  }));
+}
+
+const isArchive = () => route().name === 'briefings' && route().id === 'archive';
+/** The address of the briefing or archive edition on screen, or null elsewhere. */
+const editionAddress = () => (route().name === 'briefings' && route().id !== 'all' ? location.hash : null);
+const renderBriefingsPage = () => (isArchive() ? renderHistory() : route().id === 'all' ? renderBriefings(false) : renderDaily());
 
 /** What changed is null in Demo and before the first answer. */
 function intelligenceChanges(data, now) {
@@ -628,8 +658,10 @@ function renderLearn(openTerm) {
 
 let shown = null;
 let listTop = 0; // Where the reader left the story list, for the way back from a guide.
-let dailyTop = 0; // The same for the Daily briefing.
-let dailyShown = false;
+let editionTop = 0; // The same for the Daily briefing and the archive.
+let editionShown = null; // Their address while one is on screen.
+let editionLeft = null; // The one from which the reader opened a guide.
+let historyShown = null; // The archive, as last drawn.
 let lastStory = '';
 const intelligenceExpanded = {};
 let intelligenceMethodologyOpen = false;
@@ -650,9 +682,15 @@ function render() {
   jumps?.close();
   jumps = null;
   if (shown === 'world' && view !== 'world') listTop = $('#updates').scrollTop;
-  if (dailyShown || view === 'world') dailyTop = view === 'guide' ? $('#page').scrollTop : 0;
-  const back = shown === 'guide' && isDaily(); // From a guide, the briefing opens where the reader left it.
-  dailyShown = isDaily();
+  if (editionShown || view === 'world') {
+    editionTop = view === 'guide' ? $('#page').scrollTop : 0;
+    editionLeft = view === 'guide' ? editionShown : null;
+  }
+  const back = shown === 'guide' && editionLeft !== null && editionAddress() === editionLeft; // From a guide, an edition opens where the reader left it.
+  const switching = isArchive() && Boolean(editionShown?.startsWith('#/briefings/archive')); // Other dates on the same page.
+  const chosen = switching && document.activeElement?.closest('.history-picker a')?.dataset.id;
+  const keptTop = switching ? $('#page').scrollTop : 0;
+  editionShown = editionAddress();
   state.tour = -1;
   document.body.className = view;
   renderHeader();
@@ -678,11 +716,12 @@ function render() {
     else if (name === 'intelligence') renderIntelligence();
     else renderLearn(id);
     const target = name === 'glossary' && ($(`#term-${CSS.escape(id || '-')}`) ?? $('#glossary-heading'));
-    $('#page').scrollTop = back ? dailyTop : 0;
+    $('#page').scrollTop = back ? editionTop : keptTop;
     target?.scrollIntoView?.({ block: 'center' });
-    focus = target || (back && $(`#page :is(h2, h3) a[href="#/story/${CSS.escape(lastStory)}"]`)) || $('#page h1');
+    focus = target || (chosen && $(`.history-picker [data-id="${chosen}"]`)) || (back && $(`#page :is(h2, h3) a[href="#/story/${CSS.escape(lastStory)}"]`)) || $('#page h1');
   }
   if (!first && !isWatchOverlay()) focus?.focus({ preventScroll: true });
+  if (switching && historyShown?.primary && historyShown.secondary) announce(`Showing ${editionNames(historyShown)}`);
   shown = view;
   const daily = parseDailyRoute(location.hash);
   if (view === 'world' && daily.open) watch.openDaily(daily.now);
@@ -753,7 +792,7 @@ function setMode(mode) {
   if (mode === shownSource()) return;
   Object.assign(state, { mode, topic: '', severity: '', position: 1 });
   listTop = 0;
-  dailyTop = 0;
+  editionTop = 0;
   store.write('meridian-mode', mode);
   watch.setMode(mode);
   followLive();
@@ -795,6 +834,7 @@ function toggleSaved(id) {
   store.write('meridian-saved', state.saved);
   announce(savedCopy(id) ? 'Story saved' : 'Story removed from saved');
   if (route().name === 'saved') renderBriefings(true);
+  else if (isArchive()) { keepPlace($('#page'), renderHistory); return; } // A story can be in both editions, under two headlines.
   else document.querySelectorAll(`[data-action="save"][data-id="${id}"]`).forEach((b) => { b.outerHTML = saveButton(event); });
   $(`[data-action="save"][data-id="${id}"]`)?.focus();
 }
