@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { groupCoverage, mergeLive, publisherCount, toStories } from '../src/lib/coverage.js';
+import { groupCoverage, mergeLive, publisherCount, publishersText, toStories } from '../src/lib/coverage.js';
 import { estimateLocation } from '../src/lib/estimate.js';
 import { filterEvents } from '../src/lib/events.js';
 import { safeLink } from '../src/data/sources.js';
@@ -81,6 +81,27 @@ test('a story shows its newest article, keeps every link and counts publishers o
   assert.equal(high.coverage.length, 3);
 });
 
+test('UN News is named beside the publishers and never counted as one of them', () => {
+  const story = (...ids) => ({ coverage: ids.map((source) => ({ source })) });
+  assert.equal(publishersText(story('bbc')), '1 publisher');
+  assert.equal(publishersText(story('bbc', 'dw', 'bbc')), '2 publishers');
+  assert.equal(publishersText(story('bbc', 'un')), '1 publisher and UN News (UN institution)');
+  assert.equal(publishersText(story('un', 'un')), 'UN News (UN institution)');
+  assert.equal(publisherCount(story('bbc', 'un')), 1);
+});
+
+test('UN articles still join an event, and their date stays only a date', () => {
+  const title = 'Astronauts complete spacewalk to repair ISS cooling system';
+  const [story] = toStories(groupCoverage([article('bbc', title), article('un', title, { hoursAgo: 3, dateOnly: true })]));
+  assert.deepEqual(story.coverage.map((c) => [c.source, c.dateOnly]), [['bbc', undefined], ['un', true]]);
+});
+
+test('earthquakes are not joined with reports, because their time is not a publication time', () => {
+  const title = 'M 5.8 - 34 km ESE of Ercis, Turkey';
+  const items = groupCoverage([article('usgs', title, { hoursAgo: null }), article('bbc', title)]);
+  assert.notEqual(items[0].group, items[1].group);
+});
+
 test('demo stories pass through untouched', () => {
   const demo = [{ id: 'a', publishedAt: now }, { id: 'b', publishedAt: now }];
   assert.deepEqual(toStories(demo), demo);
@@ -101,4 +122,7 @@ test('links are checked again before display, including in older bookmarks', () 
   assert.equal(safeLink('javascript:alert(1)', 'dw'), null);
   assert.equal(safeLink('https://www.dw.com/en/a', 'bbc'), null);
   assert.equal(safeLink('https://www.dw.com/en/a', 'unknown'), null);
+  assert.equal(safeLink('https://news.un.org/en/story/1', 'un'), 'https://news.un.org/en/story/1');
+  assert.equal(safeLink('https://earthquake.usgs.gov/earthquakes/eventpage/us1', 'usgs'), 'https://earthquake.usgs.gov/earthquakes/eventpage/us1');
+  for (const id of ['un', 'usgs']) for (const link of ['https://www.un.org/a', 'https://www.usgs.gov/a', 'https://news.un.org.evil.example/']) assert.equal(safeLink(link, id), null, link);
 });

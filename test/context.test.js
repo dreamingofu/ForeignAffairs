@@ -127,6 +127,22 @@ test('separates the publisher, related reports and Meridian background', () => {
   assert.match(text, /Related reports/);
 });
 
+test('UN reporting is described as the institution’s own, not as confirmation', () => {
+  const coverage = [{ id: 'live-1', source: 'un' }, { id: 'live-2', source: 'bbc' }];
+  const text = String(contextView(story('UN chief urges restraint over Cuba', '', { source: 'un', coverage }), directory));
+  assert.match(text, /come from UN News\. Meridian has not verified them\./);
+  assert.match(text, /own news service.*not independent confirmation/);
+  assert.match(text, /2 articles from 1 publisher and UN News \(UN institution\) have similar headlines\. That is not confirmation/);
+});
+
+test('an earthquake says which parts are the USGS record', () => {
+  const quake = story('M 5.8 - 34 km ESE of Erciş, Turkey', 'Magnitude 5.8 earthquake.', { source: 'usgs', occurredAt: 1, publishedAt: null });
+  const text = String(contextView(quake, directory));
+  assert.match(text, /The record\.<\/strong> The title, time, position and magnitude come from USGS\. Meridian has not verified them\./);
+  assert.match(text, /can revise/);
+  assert.match(text, /Turkey/);
+});
+
 test('a story that names no country says so, and feed text is escaped', () => {
   assert.match(String(contextView(story('Astronauts finish spacewalk'), directory)), /No country/);
   assert.doesNotMatch(String(contextView(story('<img src=x> Kenya'), directory)), /<img src=x>/);

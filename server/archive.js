@@ -86,10 +86,10 @@ export function createArchive({ path = process.env.MERIDIAN_ARCHIVE || defaultPa
       return { ok, items: value?.items ?? [], since: value?.since ?? null };
     },
 
-    /** Per page, however often it was reissued: its source, and publication and first sight in milliseconds. */
+    /** Per page, however often it was reissued: its source, and publication and first sight in milliseconds. A date without a time counts as no publication time. */
     firstSightings() {
       const { ok, value } = attempt((database) => database.prepare(`SELECT json_extract(item, '$.source') AS source,
-          json_extract(item, '$.publishedAt') AS publishedAt, min(first_seen) AS firstSeen
+          CASE WHEN json_extract(item, '$.dateOnly') THEN NULL ELSE json_extract(item, '$.publishedAt') END AS publishedAt, min(first_seen) AS firstSeen
         FROM articles GROUP BY json_extract(item, '$.link')`).all()); // SQLite takes the other columns from the row with the minimum.
       return { ok, rows: value ?? [] };
     },

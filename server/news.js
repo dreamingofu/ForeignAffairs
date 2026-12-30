@@ -12,6 +12,7 @@ const STREAM_LIMIT = 64;
 const STREAM_RETRY = 60; // Seconds.
 const ANSWER_AGE = 5e3; // Without a feed result, an answer changes only as archived articles expire or another server writes.
 const SUMMARY_LENGTH = 300;
+const DAY = 24 * 3600e3;
 
 const parser = new XMLParser({ isArray: (name) => name === 'item' || name === 'category', parseTagValue: false, htmlEntities: true });
 const text = (value) => String(value?.['#text'] ?? value ?? '').replace(/\s+/g, ' ').trim();
@@ -23,17 +24,19 @@ const plain = (value) => text(text(value).replace(/<\/?[a-z][^>]*>/gi, ' ')
     (name ? named[name.toLowerCase()] : String.fromCodePoint(dec ? Number(dec) : parseInt(hex, 16)))));
 const shorten = (value) => (value.length <= SUMMARY_LENGTH ? value : `${value.slice(0, SUMMARY_LENGTH + 1).replace(/\s+\S*$/, '')}…`);
 
+/** The BBC key has no prefix, because existing bookmarks use it. */
+const articleId = (source, key) => `live-${createHash('sha1').update(source.id === 'bbc' ? key : `${source.id}:${key}`).digest('hex').slice(0, 12)}`;
+
 export function parseFeed(xml, source) {
   const channel = parser.parse(xml)?.rss?.channel;
   if (!channel) throw new Error('The response was not a readable RSS feed');
   const seen = new Set();
   return (channel.item ?? []).flatMap((item) => {
     const title = plain(item.title);
-    const link = safeLink(text(item.link), source.id);
+    const guid = text(item.guid);
+    const link = (source.guidLinks && safeLink(guid, source.id)) || safeLink(text(item.link), source.id);
     if (!title || !link || item.category?.some((c) => /^sports?$/i.test(text(c)))) return [];
-    const key = text(item.guid) || link;
-    // The BBC key has no prefix, because existing bookmarks use it.
-    const id = `live-${createHash('sha1').update(source.id === 'bbc' ? key : `${source.id}:${key}`).digest('hex').slice(0, 12)}`;
+    const id = articleId(source, guid || link);
     if (seen.has(id) || seen.has(link)) return [];
     seen.add(id).add(link);
     const summary = shorten(plain(item.description));
@@ -46,6 +49,7 @@ export function parseFeed(xml, source) {
       summary,
       link,
       publishedAt: Number.isNaN(time) ? null : time,
+      ...(source.noonDates && time % DAY === DAY / 2 && { dateOnly: true }),
       place: estimateLocation(title, summary),
       severity: level,
       severityMatch: matched,
@@ -54,6 +58,56 @@ export function parseFeed(xml, source) {
     }];
   });
 }
+
+const within = (value, limit) => Number.isFinite(value) && Math.abs(value) <= limit;
+const REVIEW = {
+  reviewed: ' The USGS marks this record as reviewed.',
+  automatic: ' This is an automatic result that has not been reviewed.',
+};
+
+/** One feature of the USGS feed, or null without a time, a position and its own page there. It gives no publication time, only when the ground shook. */
+function parseQuake(feature, source) {
+  const { status, time, mag, ...properties } = feature?.properties ?? {};
+  const position = feature?.geometry?.coordinates;
+  const [lng, lat, depth] = Array.isArray(position) ? position : [];
+  const link = safeLink(properties.url, source.id);
+  const key = feature?.id;
+  if (typeof key !== 'string' || !link || new URL(link).pathname !== `/earthquakes/eventpage/${key}`) return null;
+  if (!within(time, 8.64e15) || !within(lat, 90) || !within(lng, 180)) return null; // The first limit is that of a Date.
+  const name = plain(properties.place) || `${lat.toFixed(2)}, ${lng.toFixed(2)}`;
+  const magnitude = Number.isFinite(mag) ? mag : null;
+  const size = magnitude === null ? '' : (Math.round(magnitude * 10) / 10).toFixed(1); // One decimal, as in USGS titles.
+  return {
+    id: articleId(source, key),
+    source: source.id,
+    title: plain(properties.title) || `${size ? `M ${size}` : 'Earthquake'} - ${name}`,
+    summary: `${size ? `Magnitude ${size} earthquake` : 'Earthquake'}: ${name}.${size ? '' : ' Magnitude not given.'}${
+      Number.isFinite(depth) ? ` Depth ${Math.round(depth * 10) / 10} km.` : ''}${REVIEW[status] ?? ''}`,
+    link,
+    publishedAt: null,
+    occurredAt: time,
+    magnitude,
+    place: { name, lat, lng, basis: 'reported' },
+    severity: null, // Magnitude alone does not say how much harm was done.
+    severityMatch: null,
+    topic: 'Earthquake',
+    term: null,
+  };
+}
+
+/** Reads the USGS earthquake list. An empty list is a valid answer: some weeks have no significant earthquake. */
+export function parseQuakes(json, source) {
+  const unreadable = () => new Error('The response was not a readable earthquake feed');
+  let body;
+  try { body = JSON.parse(json); } catch { throw unreadable(); }
+  if (body?.type !== 'FeatureCollection' || !Array.isArray(body.features)) throw unreadable();
+  const listed = body.features.filter((f) => !f?.properties || (f.properties.type === 'earthquake' && f.properties.status !== 'deleted'));
+  const items = new Map(listed.map((f) => parseQuake(f, source)).filter(Boolean).map((item) => [item.id, item]));
+  if (listed.length && !items.size) throw unreadable(); // The format changed, which must not pass for a quiet week.
+  return [...items.values()];
+}
+
+const parse = (body, source) => (source.format === 'geojson' ? parseQuakes : parseFeed)(body, source);
 
 /**
  * Keeps one fixed feed up to date, and never replaces missing news with anything else.
@@ -82,7 +136,7 @@ function createSource(source, { fetch, now, onResult }) {
       response.body?.cancel().catch(() => {}); // Frees the connection.
       throw Object.assign(new Error(`The feed answered with status ${response.status}`), { headers: readHeaders(response, ['retry-after', 'date']) });
     }
-    const items = unchanged ? cache.items : parseFeed(await response.text(), source);
+    const items = unchanged ? cache.items : parse(await response.text(), source);
     // A 304 repeats only the headers that changed.
     const kept = { ...(unchanged && cache.headers), ...readHeaders(response, ['cache-control', 'expires', 'etag', 'last-modified']) };
     const wait = afterSuccess({ ...kept, ...readHeaders(response, ['age', 'date']) }, { sentAt, receivedAt });
@@ -111,6 +165,7 @@ function createSource(source, { fetch, now, onResult }) {
     } finally {
       clearTimeout(limit);
     }
+    wait = Math.max(wait, source.minWait ?? 0);
     duration = now() - attemptedAt;
     dueAt = now() + wait;
     timer = setTimeout(refresh, wait);
@@ -206,18 +261,20 @@ export function createNewsService({ fetch = globalThis.fetch, now = () => Date.n
     for (const reader of readers) reader.start();
   }
 
-  function readArchive(items) {
+  /** `loaded` holds the sources whose feed has been read in this run. */
+  function readArchive(items, loaded) {
     if (!archive) return { archiveItems: [], archiveSince: null, archiveError: false };
     if (stopped) return { archiveItems: [], archiveSince: null, archiveError: true }; // Reading would open the file again.
     const stored = archive.read(items, now());
-    return { archiveItems: stored.items, archiveSince: stored.since, archiveError: !saved || !stored.ok };
+    const withdrawn = new Set(sources.filter((s) => s.complete && loaded.has(s.id)).map((s) => s.id));
+    return { archiveItems: stored.items.filter((i) => !withdrawn.has(i.source)), archiveSince: stored.since, archiveError: !saved || !stored.ok };
   }
 
   function current() {
     const results = readers.map((r) => r.read());
-    const loaded = results.some((r) => r.status.fetchedAt !== null);
+    const loaded = new Set(results.filter((r) => r.status.fetchedAt !== null).map((r) => r.status.id));
     const items = results.flatMap((r) => r.items);
-    return { status: loaded ? 200 : 502, body: { items, sources: results.map((r) => r.status), ...readArchive(items) } };
+    return { status: loaded.size ? 200 : 502, body: { items, sources: results.map((r) => r.status), ...readArchive(items, loaded) } };
   }
 
   /**

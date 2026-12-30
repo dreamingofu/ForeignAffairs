@@ -27,6 +27,7 @@ async function world(t, { path, feeds = {}, now = START } = {}) {
   w.fetch = async (url) => {
     const items = w.feeds[sources.find((s) => s.feed === url).id];
     if (!items) throw new Error('offline');
+    if (url.endsWith('.geojson')) return new Response(JSON.stringify({ type: 'FeatureCollection', features: items }));
     return feed(...items);
   };
   w.restart = async () => {
@@ -264,4 +265,20 @@ test('without an archive its fields stay empty', async (t) => {
   t.after(() => service.stop());
   const { body } = await service.get();
   assert.deepEqual([body.archiveItems, body.archiveSince, body.archiveError], [[], null, false]);
+});
+
+test('an earthquake USGS no longer lists is not replayed, unless USGS cannot be reached', async (t) => {
+  const quake = { type: 'Feature', id: 'us1', geometry: { type: 'Point', coordinates: [1, 2, 3] },
+    properties: { type: 'earthquake', mag: 6, place: 'Sea', time: START - 3600e3, title: 'M 6.0 - Sea', url: 'https://earthquake.usgs.gov/earthquakes/eventpage/us1' } };
+  const w = await world(t, { feeds: { bbc: [item('One')], usgs: [quake] } });
+  delete w.feeds.usgs;
+  await w.restart();
+  const [held] = (await w.get()).archiveItems;
+  assert.deepEqual([held.title, held.publishedAt, held.occurredAt, held.archivedAt], ['M 6.0 - Sea', null, START - 3600e3, START]);
+  w.feeds.usgs = []; // Withdrawn, revised downwards, or replaced by another id.
+  await w.after(MINUTES);
+  assert.deepEqual((await w.get()).archiveItems, []);
+  w.feeds.bbc = [item('Two')];
+  await w.after(MINUTES);
+  assert.deepEqual(titles((await w.get()).archiveItems), ['One'], 'other publishers’ articles are still replayed');
 });

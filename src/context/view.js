@@ -1,8 +1,8 @@
 // Markup for the background part of a live guide. Every function returns escaped html`` and touches nothing else.
 import { REVIEWED } from '../countries/deep/sources.js';
 import { EVIDENCE } from '../countries/evidence.js';
-import { sourceName } from '../data/sources.js';
-import { publisherCount } from '../lib/coverage.js';
+import { sourceName, sourceNote } from '../data/sources.js';
+import { publishersText } from '../lib/coverage.js';
 import { html, raw } from '../lib/html.js';
 import { countriesIn, countryForPlace } from './actors.js';
 import { historyFor, moneyFor, quoteFor, tradeTies } from './background.js';
@@ -36,11 +36,11 @@ const countryRow = ({ country, word, from }) => html`<li><a href="countries.html
 
 function basis(story) {
   const reports = (story.coverage ?? []).length;
-  const count = publisherCount(story);
+  const record = story.occurredAt !== undefined;
   return html`${section('sources', 'What this rests on')}
     <ul class="basis">
-      <li><strong>The report.</strong> The headline and summary come from ${sourceName(story.source)}. Meridian has not verified them.</li>
-      <li><strong>Related reports.</strong> ${reports > 1 ? `${reports} articles from ${count} ${count === 1 ? 'publisher' : 'publishers'} have similar headlines. That is not confirmation, because they may repeat one source.` : 'No other article on file has a similar headline. That says nothing about whether the report is right.'}</li>
+      <li><strong>The ${record ? 'record' : 'report'}.</strong> The ${record ? 'title, time, position and magnitude' : 'headline and summary'} come from ${sourceName(story.source)}. Meridian has not verified them. ${sourceNote(story.source)}</li>
+      <li><strong>Related reports.</strong> ${reports > 1 ? `${reports} articles from ${publishersText(story)} have similar headlines. That is not confirmation, because they may repeat one source.` : 'No other article on file has a similar headline. That says nothing about whether the report is right.'}</li>
       <li><strong>The background.</strong> Meridian picked it by matching names and subjects. It was not written about this report, so it neither confirms nor contradicts it.</li>
     </ul>`;
 }

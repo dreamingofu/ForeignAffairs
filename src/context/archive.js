@@ -1,6 +1,6 @@
 // Older headlines the server has kept. They fill in the timeline and never pose as the current feed.
 import { groupCoverage } from '../lib/coverage.js';
-import { timelineLabel } from '../lib/events.js';
+import { eventTime, timelineLabel } from '../lib/events.js';
 
 const HOUR = 3600e3;
 const NONE = { items: [], since: null, error: false, supported: false };
@@ -15,6 +15,7 @@ export function takeArchive(previous = NONE, { archiveItems, archiveSince, archi
   const seen = new Set();
   const items = archiveItems.filter((item) => usable(item) && !seen.has(item.id) && seen.add(item.id)).map((item) => ({
     ...item, summary: item.summary ?? '', place: item.place ?? null, publishedAt: time(item.publishedAt), archivedAt: time(item.archivedAt),
+    ...(item.occurredAt !== undefined && { occurredAt: time(item.occurredAt) }),
   }));
   return { items, since: time(archiveSince), error, supported: true };
 }
@@ -33,9 +34,9 @@ export function preferCurrent(articles) {
 
 export const splitStories = (stories) => ({ current: stories.filter((s) => !s.archived), archived: stories.filter((s) => s.archived) });
 
-/** An archived article without a publication time counts only if it was first seen inside the window. */
+/** An archived article without any time of its own counts only if it was first seen inside the window. */
 export function inWindow(event, { now, hours, asOf = now }) {
-  if (!event.archived || event.publishedAt !== null) return true;
+  if (!event.archived || eventTime(event) !== null) return true;
   const seen = event.archivedAt ?? null;
   return seen !== null && seen >= now - hours * HOUR && seen <= asOf;
 }

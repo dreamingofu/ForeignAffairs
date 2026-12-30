@@ -115,6 +115,35 @@ test('latency runs from publication to first sight, for articles published while
   assert.deepEqual(w.service.status().sources[1].latency, { since: null, ...NO_LATENCY });
 });
 
+test('a date without a time and the moment of an earthquake are no measure of latency', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: START });
+  const dir = mkdtempSync(join(tmpdir(), 'meridian-status-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const noon = START + 12 * 3600e3;
+  const story = (n, at) => `<item><title>${n}</title><link>https://news.un.org/en/story/${n}</link><guid>https://news.un.org/en/story/${n}</guid><pubDate>${new Date(at).toUTCString()}</pubDate></item>`;
+  const quake = { type: 'Feature', id: 'us1', geometry: { type: 'Point', coordinates: [1, 2, 3] },
+    properties: { type: 'earthquake', mag: 6, place: 'Sea', time: noon, title: 'M 6.0 - Sea', url: 'https://earthquake.usgs.gov/earthquakes/eventpage/us1' } };
+  let later = false;
+  const service = createNewsService({
+    archive: createArchive({ path: join(dir, 'news.sqlite') }),
+    fetch: async (url) => {
+      const { id } = sources.find((s) => s.feed === url);
+      if (id === 'usgs') return new Response(JSON.stringify({ type: 'FeatureCollection', features: later ? [quake] : [] }));
+      if (id === 'un') return new Response(`<rss><channel><title>UN</title>${later ? story('dated', noon) + story('timed', noon + 60e3) : ''}</channel></rss>`);
+      throw new Error('offline');
+    },
+  });
+  t.after(() => service.stop());
+  service.start();
+  await settle();
+  later = true;
+  t.mock.timers.tick(12 * 3600e3 + 120e3);
+  await settle();
+  const of = (id) => service.status().sources.find((s) => s.id === id);
+  assert.deepEqual([of('usgs').items, of('usgs').latency], [1, { since: START, ...NO_LATENCY }]);
+  assert.deepEqual([of('un').items, of('un').latency.samples], [2, 1], 'only the article with a real time counts');
+});
+
 test('a page reissued under a new id is measured once, from its first sight', async (t) => {
   const w = setup(t);
   w.service.start();

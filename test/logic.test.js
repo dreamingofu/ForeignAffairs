@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { filterEvents, groupByPlace, timeAgo, timelineTicks } from '../src/lib/events.js';
+import { filterEvents, groupByPlace, statedTime, timeAgo, timelineTicks, timeText, withLeadFirst } from '../src/lib/events.js';
 import { estimateLocation, estimateSeverity, matchTerm } from '../src/lib/estimate.js';
 import { niceScale, offsetPath, pointAlong } from '../src/lib/geo.js';
 import { esc, html } from '../src/lib/html.js';
@@ -35,6 +35,35 @@ test('events without a timestamp stay visible rather than being given one', () =
   const [event] = filterEvents([{ ...events[0], publishedAt: null }], { now, hours: 24 });
   assert.equal(event.publishedAt, null);
   assert.equal(timeAgo(null, now), 'time not given');
+});
+
+const quake = { ...events[0], id: 'q', severity: null, publishedAt: null, occurredAt: now - 5 * hour };
+const dated = { ...events[0], id: 'd', publishedAt: now, dateOnly: true }; // now is noon, as UN News gives it.
+
+test('earthquakes are placed by when they happened, and are never called published', () => {
+  const shown = (options) => filterEvents([quake], { now, hours: 24, ...options }).length;
+  assert.deepEqual([shown({}), shown({ hours: 4 }), shown({ asOf: now - 6 * hour }), shown({ asOf: now - 4 * hour })], [1, 0, 0, 1]);
+  assert.equal(timeText(quake, now), 'occurred 5h ago');
+  assert.match(statedTime(quake), /^Occurred 21 Jan 2026/);
+});
+
+test('an article with only a date is shown on that day, without an invented time', () => {
+  const shown = (at, hours = 24) => filterEvents([dated], { now: at, hours }).length;
+  assert.equal(shown(now - 6 * hour), 1, 'published in the morning, though the feed says noon');
+  assert.equal(shown(now - 13 * hour), 0);
+  assert.equal(shown(now + 8 * hour, 6), 1, 'it may be new');
+  assert.equal(shown(now + 40 * hour), 0);
+  assert.equal(timeText(dated, now), 'dated 21 Jan');
+  assert.equal(statedTime(dated), 'Dated 21 Jan 2026.');
+  assert.equal(timeText(events[0], now), '1h ago');
+  assert.match(statedTime(events[0]), /^Published 21 Jan 2026/);
+  assert.equal(statedTime({ publishedAt: null }), 'Publication time not given.');
+});
+
+test('an unrated earthquake never takes the lead for its severity', () => {
+  assert.deepEqual(withLeadFirst([quake, events[1], events[0]]).map((e) => e.id), ['a', 'q', 'b']);
+  assert.deepEqual(withLeadFirst([events[1], quake]).map((e) => e.id), ['b', 'q']);
+  assert.deepEqual(filterEvents([quake], { now, hours: 24, severity: 'low' }), []);
 });
 
 test('relative times', () => {
