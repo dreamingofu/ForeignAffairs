@@ -1,0 +1,51 @@
+.country-follow {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  vertical-align: 0.2em;
+  font: 400 14px/1.4 var(--ui);
+  letter-spacing: 0;
+}
+.country-follow__button {
+  min-width: 96px;
+  min-height: 36px;
+  padding: 0 13px;
+  border: 1px solid #7d8792;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--navy);
+  font: 550 14px/1 var(--ui);
+  cursor: pointer;
+}
+.country-follow__button[aria-pressed='true'] {
+  border-color: #0b4eae;
+  background: #e8f1fa;
+  color: #0b1b36;
+}
+.country-follow__button:hover {
+  border-color: #0b4eae;
+}
+.country-follow__button:focus-visible,
+.country-follow__manage:focus-visible {
+  outline: 3px solid #0b4eae;
+  outline-offset: 3px;
+}
+.page .country-follow__manage {
+  color: #0b4eae;
+  font-size: 13px;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+.country-follow__error {
+  max-width: 24ch;
+  color: #8a1e1e;
+  font-size: 13px;
+}
+
+@media (max-width: 860px) {
+  .country-follow {
+    vertical-align: 0.12em;
+  }
+}
