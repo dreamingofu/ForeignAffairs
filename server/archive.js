@@ -54,13 +54,14 @@ export function createArchive({ path = process.env.MERIDIAN_ARCHIVE || defaultPa
   }
 
   return {
-    /** Stores `batches` of `{ items, seenAt }` and removes what was last seen over seven days ago. Returns whether it worked. */
-    record(batches, now) {
+    /** Stores `sightings` of `{ item, firstSeen, lastSeen }` and removes what was last seen over seven days ago. Returns whether it worked. */
+    record(sightings, now) {
       return attempt((database) => {
         database.exec('BEGIN IMMEDIATE');
         const save = database.prepare(`INSERT INTO articles (id, item, first_seen, last_seen) VALUES (?, ?, ?, ?)
-          ON CONFLICT (id) DO UPDATE SET item = excluded.item, last_seen = excluded.last_seen`);
-        for (const { items, seenAt } of batches) for (const item of items) save.run(item.id, JSON.stringify(item), seenAt, seenAt);
+          ON CONFLICT (id) DO UPDATE SET item = excluded.item, last_seen = excluded.last_seen
+          WHERE excluded.last_seen >= last_seen`); // Another server on this file may have written something newer.
+        for (const { item, firstSeen, lastSeen } of sightings) save.run(item.id, JSON.stringify(item), firstSeen, lastSeen);
         database.prepare('DELETE FROM articles WHERE last_seen < ?').run(now - RETENTION);
         database.exec('COMMIT');
       }).ok; // Closing the file after a failure also rolls back.

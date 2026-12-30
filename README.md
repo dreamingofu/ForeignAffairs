@@ -15,10 +15,10 @@ npm start        # builds, then serves http://localhost:4173
 
 | Command | Purpose |
 | --- | --- |
-| `npm run dev` | Development server with live reload, including `/api/news` |
+| `npm run dev` | Development server with live reload, including the news endpoints |
 | `npm run build` | Production build in `dist/` |
 | `npm run serve` | Serve an existing build. Set `PORT` to change the port |
-| `npm test` | Logic, markup, news service and build tests |
+| `npm test` | Logic, markup, news service, server and build tests |
 
 The server listens on this computer only. No keys, accounts or paid services are used.
 
@@ -27,11 +27,11 @@ The server listens on this computer only. No keys, accounts or paid services are
 ## Demo and Live
 
 - **Demo** shows 16 invented stories set in real places. They are labelled "Illustrative" wherever they appear.
-- **Live** shows headlines from four public RSS feeds that need no key: BBC News (World), Al Jazeera, DW (World) and France 24. The server fetches these fixed addresses and caches each for five minutes. The page checks again every five minutes.
+- **Live** shows headlines from four public RSS feeds that need no key: BBC News (World), Al Jazeera, DW (World) and France 24. The server collects these fixed addresses in the background for as long as it runs, whether or not a page is open.
 
 The feeds have no coordinates or severity. Meridian estimates both from keywords, says so on screen, and leaves a story off the map when it finds no place. Estimates can be wrong.
 
-Each source has its own cache, time and error. If one fails, the others carry on, and the page keeps that source's last headlines, marked with the time they were received. A source that has never loaded shows nothing.
+Each source has its own schedule, time and error. If one fails, the others carry on, and the page keeps that source's last headlines, marked with the time they were received. A source that has never loaded shows nothing.
 
 Live also groups articles that are likely about the same event, and keeps a link to each original.
 
@@ -49,13 +49,35 @@ Under the publisher's headline and summary, the guide adds background from Merid
 
 With the keyboard, Tab reaches the bar and Enter jumps. Tab then continues from that section.
 
+### How headlines stay current
+
+One collector starts when `npm run dev` or `npm run serve` begins to listen, and stops with it. It asks the four feeds independently, so a slow one holds up nobody. Pages only read what the collector holds: opening more tabs or pressing Refresh causes no extra feed requests.
+
+After each good answer, a feed is asked again when that answer stops being fresh according to its HTTP headers:
+
+- `Cache-Control: max-age` counts, or else `Expires`. Time the answer already spent in a cache (`Age`, `Date`) is subtracted.
+- The wait is never under 15 seconds or over five minutes. Without such headers it is one minute.
+- `ETag` and `Last-Modified` are sent back, so a publisher that supports them can answer "not changed" (304) without sending the feed again.
+- After a failure the wait is 15 seconds, then doubles up to five minutes. A longer `Retry-After` is respected, up to a day. A feed that is silent for ten seconds counts as failed. Its last good headlines stay.
+
+When checked in December 2026, the BBC allowed about 4 seconds, so it is asked every 15. DW varied from 5 to 60 seconds. Al Jazeera and France 24 allowed five minutes.
+
+The RSS `<ttl>` element is ignored on purpose. It is advice in whole minutes (BBC says 15, DW 10) and far coarser than the headers the same servers send. The price is more requests than `<ttl>` suggests, limited by the 15-second minimum.
+
+| Endpoint | Answer |
+| --- | --- |
+| `GET /api/news` | Everything held now, as JSON. It waits only just after a start, until the first feed has loaded or all have failed. A source still on its way is listed with the error "The feed has not answered yet". The status is 502 while no feed has loaded |
+| `GET /api/news/stream` | Server-sent events. An unnamed message, `data: change`, follows every feed result, including failures and "not changed". It means "read `/api/news` again" and carries no news. A comment every 20 seconds keeps the connection alive |
+
+Messages are not replayed, so a page should also read `/api/news` whenever the stream opens or reopens. Browsers allow about six connections to one HTTP/1.1 server across all tabs, and each open stream uses one, so a page should close its stream while it is hidden.
+
 ### Timeline and archive
 
-The server keeps the reports it has seen for seven days, so the timeline can replay headlines that have left the feeds. It records only when a page asks for news, so gaps are possible. Archived stories are labelled and listed after current ones. Open "Timeline and archive" in the status box to see how far back the archive reaches. Details: [docs/archive.md](docs/archive.md).
+The server keeps the reports it has seen for seven days, so the timeline can replay headlines that have left the feeds. It records whenever it runs, with or without an open page. While it is stopped nothing is recorded, so gaps are possible. Archived stories are labelled and listed after current ones. Open "Timeline and archive" in the status box to see how far back the archive reaches. Details: [docs/archive.md](docs/archive.md).
 
 ### Limits of the sources
 
-- They are not live wires. A story appears when its publisher adds it to the feed, plus up to about ten minutes of caching and page refresh.
+- They are not live wires. A story appears when its publisher adds it to the feed, plus the wait described above: 15 seconds to five minutes when the feed is healthy.
 - Al Jazeera and France 24 offer general feeds, so features and videos appear too. Items marked as sport are skipped.
 - Summaries are cut to 300 characters. Links must be `https` pages on the publisher's own site, or the item is dropped.
 
@@ -90,6 +112,8 @@ uv run --with numpy --with pillow --with scipy scripts/bake_maps.py hormuz   # o
 - `src/countries`: Country Intelligence pages and researched histories
 - `src/lib`: tested logic (filters, estimates, coverage grouping, geometry, escaping)
 - `src/data`: stories, glossary, place list, news sources
-- `server`: static files, the news endpoint and the archive
+- `server/index.js`, `app.js`: the production server and its shutdown
+- `server/vite.js`: the same news endpoints for the development server
+- `server/news.js`, `schedule.js`, `archive.js`: collecting, when to ask again, and the archive
 
 `public/images/tanker.webp` is a generated illustration, not a news photo.
