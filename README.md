@@ -22,6 +22,8 @@ npm start        # builds, then serves http://localhost:4173
 
 The server listens on this computer only. No keys, accounts or paid services are used.
 
+To keep it running on an Android phone with Termux, see [docs/hosting.md](docs/hosting.md).
+
 `npm run dev` and `npm run serve` keep the archive in `.data/news.sqlite`. Set `MERIDIAN_ARCHIVE` to use another file.
 
 ## Demo and Live
