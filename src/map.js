@@ -169,7 +169,7 @@ export function createMap(stage, { onOpen, onTilesFailed }) {
     }
     if (!event.labels?.some(([, , , kind]) => kind === 'callout')) {
       for (const stop of event.stops ?? []) add(stop.at, `<i></i><span>${esc(stop.title)}</span>`, 'label city dot');
-      if (event.place && !event.stops) add([event.place.lat, event.place.lng], `<i></i><span>${esc(event.place.name)} (estimated)</span>`, 'label city dot');
+      if (event.place && !event.stops) add([event.place.lat, event.place.lng], `<i></i><span>${esc(event.place.name)}${event.place.basis === 'reported' ? '' : ' (estimated)'}</span>`, 'label city dot');
     }
   }
 
@@ -216,9 +216,9 @@ export function createMap(stage, { onOpen, onTilesFailed }) {
     const [lead] = group;
     const count = group.length;
     const marker = L.marker([lead.place.lat, lead.place.lng], {
-      icon: icon(`<i class="pulse"></i><b>${count > 1 ? count : ''}</b>`, `pin ${lead.severity}${count > 1 ? ' many' : ''}${isLead ? ' lead' : ''}`, [28, 28]),
-      alt: count > 1 ? `${count} stories near ${lead.place.name}` : `${lead.severity} severity: ${lead.title}`,
-      zIndexOffset: { high: 200, medium: 100, low: 0 }[lead.severity],
+      icon: icon(`<i class="pulse"></i><b>${count > 1 ? count : ''}</b>`, `pin ${lead.severity ?? 'unrated'}${count > 1 ? ' many' : ''}${isLead ? ' lead' : ''}`, [28, 28]),
+      alt: count > 1 ? `${count} stories near ${lead.place.name}` : `${lead.severity ? `${lead.severity} severity` : 'severity not rated'}: ${lead.title}`,
+      zIndexOffset: { high: 200, medium: 100, low: 0 }[lead.severity] ?? 0,
     });
     if (count > 1) {
       const list = document.createElement('div');

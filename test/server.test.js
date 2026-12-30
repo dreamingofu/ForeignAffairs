@@ -10,7 +10,10 @@ import { createNewsService } from '../server/news.js';
 import { newsPlugin } from '../server/vite.js';
 import { sources } from '../src/data/sources.js';
 
+const slow = sources.findIndex((s) => s.id === 'france24');
+
 // These use real sockets on ports the system picks. Only the feeds are replaced.
+// USGS answers with a valid empty list, as it does in a week without significant earthquakes.
 function fakeFeeds() {
   const feeds = { calls: 0, signals: [] };
   feeds.createService = () => createNewsService({ fetch: async (url, { signal }) => {
@@ -18,6 +21,7 @@ function fakeFeeds() {
     feeds.signals.push(signal);
     const source = sources.find((s) => s.feed === url);
     if (source.id === 'france24') await new Promise((_, reject) => { signal.addEventListener('abort', () => reject(signal.reason)); });
+    if (source.format === 'geojson') return new Response('{"type":"FeatureCollection","features":[]}');
     return new Response(`<rss><channel><item><title>From ${source.id}</title><link>https://${source.hosts[0]}/1</link></item></channel></rss>`);
   } });
   return feeds;
@@ -58,10 +62,12 @@ async function checkNews(origin, feeds) {
   assert.match(response.headers.get('content-type'), /application\/json/);
   const body = await response.json();
   assert.deepEqual(Object.keys(body), ['items', 'sources', 'archiveItems', 'archiveSince', 'archiveError']);
-  assert.deepEqual(body.items.map((i) => i.title), ['From bbc', 'From aljazeera', 'From dw']);
+  assert.deepEqual(body.items.map((i) => i.title), ['From bbc', 'From aljazeera', 'From dw', 'From un']);
   await Promise.all([1, 2, 3].map(() => fetch(`${origin}/api/news`).then((r) => r.text())));
   const status = await (await fetch(`${origin}/api/news/status`)).json();
-  assert.deepEqual([status.collector.state, status.sources.map((s) => s.items)], ['running', [1, 1, 1, 0]]);
+  assert.deepEqual([status.collector.state, status.sources.map((s) => [s.id, s.items, s.lastSuccessAt !== null])], ['running', [
+    ['bbc', 1, true], ['aljazeera', 1, true], ['dw', 1, true], ['france24', 0, false], ['un', 1, true], ['usgs', 0, true],
+  ]]);
   assert.equal(feeds.calls, sources.length, 'pages cause no feed requests');
 }
 
@@ -95,7 +101,7 @@ test('the production server collects from the moment it listens and lets go of e
   app.shutdown();
   app.shutdown();
   await Promise.all([closed, stream.ended()]);
-  assert.ok(feeds.signals.at(-1).aborted);
+  assert.ok(feeds.signals[slow].aborted);
 });
 
 test('the production server still serves the built site and nothing outside it', { timeout: 20e3 }, async (t) => {
@@ -158,12 +164,12 @@ test('the development server does the same, and a restart leaves one collector',
   feeds.calls = 0;
   await Promise.all([vite.restart(), stream.ended()]);
   assert.equal(services.length, 2);
-  assert.ok(first.at(-1).aborted, 'the old collector let go of its slow feed');
+  assert.ok(first[slow].aborted, 'the old collector let go of its slow feed');
   assert.equal(feeds.calls, sources.length);
   await (await openStream(origin())).until(/^:/);
   await checkNews(origin(), feeds);
   await vite.close();
-  assert.ok(feeds.signals.at(-1).aborted);
+  assert.ok(feeds.signals[slow].aborted);
 });
 
 test('a development server that never listens never collects', { timeout: 60e3 }, async (t) => {

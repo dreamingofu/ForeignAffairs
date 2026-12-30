@@ -6,8 +6,12 @@ import { sources } from '../src/data/sources.js';
 
 const ids = sources.map((s) => s.id);
 const others = ids.filter((id) => id !== 'bbc');
-const feed = (id, ...titles) => `<rss version="2.0"><channel>${titles.map((title) =>
-  `<item><title>${title}</title><link>https://www.${sources.find((s) => s.id === id).hosts[0]}/${encodeURIComponent(title)}</link></item>`).join('')}</channel></rss>`;
+const quake = (title, i) => ({
+  type: 'Feature', id: `us${i}`, geometry: { type: 'Point', coordinates: [43.7, 38.9, 10] },
+  properties: { type: 'earthquake', title, mag: 5.8, place: 'Turkey', time: 0, url: `https://earthquake.usgs.gov/earthquakes/eventpage/us${i}` },
+});
+const feed = (id, ...titles) => (id === 'usgs' ? JSON.stringify({ type: 'FeatureCollection', features: titles.map(quake) }) : `<rss version="2.0"><channel>${titles.map((title) =>
+  `<item><title>${title}</title><link>https://www.${sources.find((s) => s.id === id).hosts[0]}/${encodeURIComponent(title)}</link></item>`).join('')}</channel></rss>`);
 /** Lets every answered request finish. Only timers and the date are mocked, so this takes no mocked time. */
 const settle = async () => { for (let i = 0; i < 10; i++) await new Promise(setImmediate); };
 const statusOf = (body, id) => body.sources.find((s) => s.id === id);
@@ -59,6 +63,40 @@ test('any number of page requests causes no feed request', async (t) => {
   assert.deepEqual(bodies[0].sources, ids.map((id) => ({ id, fetchedAt: 0, stale: false, error: null })));
   await wait(1);
   assert.equal(requests.length, ids.length * 2, 'the feeds are asked again on their own schedule');
+});
+
+test('USGS is asked at most once a minute, whatever its headers say and however often it fails', async (t) => {
+  const { service, sent, answer, wait } = setup(t);
+  service.start();
+  await answer('usgs', { headers: { 'Cache-Control': 'public, max-age=60', Age: '58' } });
+  for (const [seconds, reply] of [[60, { status: 503 }], [60, { body: 'nonsense' }], [60, { headers: { 'Cache-Control': 'max-age=90' } }]]) {
+    const before = sent('usgs').length;
+    await wait(seconds - 1);
+    assert.equal(sent('usgs').length, before);
+    await wait(1);
+    assert.equal(sent('usgs').length, before + 1);
+    await answer('usgs', reply);
+  }
+  await wait(89);
+  assert.equal(sent('usgs').length, 4);
+  await wait(1);
+  assert.equal(sent('usgs').length, 5, 'a longer freshness still counts');
+});
+
+test('a week without significant earthquakes is a healthy answer and replaces the last list', async (t) => {
+  const { service, answer, wait, get } = setup(t);
+  service.start();
+  await answer('usgs');
+  assert.deepEqual((await get()).items.map((i) => i.title), ['From usgs']);
+  for (const id of ids.filter((i) => i !== 'usgs')) await answer(id, { headers: { 'Cache-Control': 'max-age=300' } });
+  await wait(60);
+  await answer('usgs', { titles: [] });
+  const result = await service.get();
+  assert.deepEqual([result.status, result.body.items.map((i) => i.source)], [200, ids.filter((i) => i !== 'usgs')]);
+  assert.deepEqual(statusOf(result.body, 'usgs'), { id: 'usgs', fetchedAt: 60e3, stale: false, error: null });
+  const { collector, sources: described } = service.status();
+  const { items, consecutiveFailures, lastSuccessAt } = described.find((s) => s.id === 'usgs');
+  assert.deepEqual([collector.degraded, items, consecutiveFailures, lastSuccessAt], [false, 0, 0, 60e3]);
 });
 
 test('a page never waits for a slow feed once any feed has loaded', async (t) => {

@@ -3,7 +3,7 @@
 
 :root {
   --ink: #0c1626; --navy: #0b1b36; --soft: #45505e; --line: #c3c8ce; --blue: #0f5fd0; --sky: #d6e8f7;
-  --high: #d9161c; --medium: #f28a0c; --low: #0d66e4;
+  --high: #d9161c; --medium: #f28a0c; --low: #0d66e4; --unrated: #5d6772;
   --forest: #0f2e1a; --cream: #faf6ef; --rust: #96301a;
   --display: 'Source Serif 4 Variable', Georgia, serif;
   --text: 'Noto Serif Variable', Georgia, serif;
@@ -76,7 +76,7 @@ main { position: relative; min-height: 0; outline: none; }
 .ocean { color: #24506b; font: italic 400 15px/1.7 var(--text); letter-spacing: 0.34em; }
 .zoomed .continent, .zoomed .ocean, .guide .continent { display: none; }
 .pin { display: grid; place-items: center; border-radius: 50%; }
-.pin.high { --c: var(--high); } .pin.medium { --c: var(--medium); } .pin.low { --c: var(--low); }
+.pin.high { --c: var(--high); } .pin.medium { --c: var(--medium); } .pin.low { --c: var(--low); } .pin.unrated { --c: var(--unrated); }
 .pin b { position: relative; min-width: 14px; height: 14px; border: 1.5px solid #fff; border-radius: 9px; background: var(--c); box-shadow: 0 0 0 0.5px var(--c); }
 .pin.many b { min-width: 24px; height: 24px; border-radius: 13px; color: #fff; font: 650 13px/21px var(--ui); text-align: center; }
 .pin.many.medium b { color: #2b1700; }
@@ -137,7 +137,7 @@ main { position: relative; min-height: 0; outline: none; }
 .originals a { color: #0b4eae; }
 .source button, .empty button { padding: 2px 4px; border: 0; background: none; color: #0b4eae; text-decoration: underline; }
 .dot { display: inline-block; flex: none; width: 14px; height: 14px; border-radius: 50%; }
-.dot.high { background: var(--high); } .dot.medium { background: var(--medium); } .dot.low { background: var(--low); }
+.dot.high { background: var(--high); } .dot.medium { background: var(--medium); } .dot.low { background: var(--low); } .dot.unrated { background: var(--unrated); }
 .severity { display: flex; align-items: center; gap: 6px; margin: 14px 0 15px; font-size: 18px; }
 .severity .dot { margin-right: 7px; }
 .meta { font: 400 17px/1.4 var(--ui); color: #38424d; }

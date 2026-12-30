@@ -1,9 +1,15 @@
 const HOUR = 3600e3;
 
+/** Where an event belongs on the timeline: its publication or, for an earthquake, the moment it happened. Null when neither is known. */
+export const eventTime = (e) => e.publishedAt ?? e.occurredAt ?? null;
+const byTime = (a, b) => (eventTime(b) ?? 0) - (eventTime(a) ?? 0);
+
 export function filterEvents(events, { now, hours, asOf = now, topic = '', severity = '', query = '' }) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   return events.filter((e) => {
-    if (e.publishedAt !== null && (e.publishedAt < now - hours * HOUR || e.publishedAt > asOf)) return false;
+    const at = eventTime(e);
+    const slack = e.dateOnly ? 12 * HOUR : 0; // Such a date is given as noon, so the article can be from any time that day.
+    if (at !== null && (at + slack < now - hours * HOUR || at - slack > asOf)) return false;
     if (topic && e.topic !== topic) return false;
     if (severity && e.severity !== severity) return false;
     const text = `${e.title} ${e.summary} ${e.place?.name ?? ''} ${e.topic} ${e.term ?? ''}`.toLowerCase();
@@ -12,10 +18,11 @@ export function filterEvents(events, { now, hours, asOf = now, topic = '', sever
 }
 
 const rank = { high: 0, medium: 1, low: 2 };
+const rankOf = (e) => rank[e.severity] ?? 3; // Not rated.
 /** The lead story is the most severe, then most recent. The rest stay newest first. */
 export function withLeadFirst(events) {
-  const recent = [...events].sort((a, b) => (b.publishedAt ?? 0) - (a.publishedAt ?? 0));
-  const lead = [...recent].sort((a, b) => rank[a.severity] - rank[b.severity])[0];
+  const recent = [...events].sort(byTime);
+  const lead = [...recent].sort((a, b) => rankOf(a) - rankOf(b))[0];
   return lead ? [lead, ...recent.filter((e) => e !== lead)] : [];
 }
 
@@ -36,6 +43,23 @@ export function timeAgo(time, now) {
   if (minutes < 60) return `${minutes}m ago`;
   if (minutes < 48 * 60) return `${Math.floor(minutes / 60)}h ago`;
   return `${Math.floor(minutes / 1440)}d ago`;
+}
+
+const utcDay = (time, year) => new Date(time).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year, timeZone: 'UTC' });
+export const stamp = (at) => new Date(at).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+/** The time of a story in a few words. It says which time is meant when that is not publication. */
+export function timeText(e, now) {
+  if (e.dateOnly) return `dated ${utcDay(e.publishedAt)}`;
+  if (e.publishedAt === null && eventTime(e) !== null) return `occurred ${timeAgo(e.occurredAt, now)}`;
+  return timeAgo(e.publishedAt, now);
+}
+
+/** The same as a full sentence with the date. */
+export function statedTime(e) {
+  if (e.dateOnly) return `Dated ${utcDay(e.publishedAt, 'numeric')}.`;
+  if (e.publishedAt !== null) return `Published ${stamp(e.publishedAt)}.`;
+  return eventTime(e) === null ? 'Publication time not given.' : `Occurred ${stamp(e.occurredAt)}.`;
 }
 
 export const clock = (time) => new Date(time).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });

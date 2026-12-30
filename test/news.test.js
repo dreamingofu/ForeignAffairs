@@ -1,16 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseFeed } from '../server/news.js';
+import { parseFeed, parseQuakes } from '../server/news.js';
+import { readFileSync } from 'node:fs';
 import { sources } from '../src/data/sources.js';
 
 const [bbc, aljazeera] = sources;
+const [un, usgs] = ['un', 'usgs'].map((id) => sources.find((s) => s.id === id));
 const LINKS = { bbc: 'https://www.bbc.co.uk/news/1', aljazeera: 'https://www.aljazeera.com/news/1' };
 const item = (title, link = LINKS.bbc, date = 'Tue, 29 Dec 2026 20:40:58 GMT', extra = '') =>
   `<item><title><![CDATA[${title}]]></title><description>Tom &amp; co</description><link>${link}</link><guid>${title}</guid><pubDate>${date}</pubDate>${extra}</item>`;
 const feed = (...items) => `<?xml version="1.0"?><rss version="2.0"><channel><title>Feed</title>${items.join('')}</channel></rss>`;
 
 test('every source is a distinct publisher with an https feed', () => {
-  assert.ok(sources.length >= 3);
+  assert.deepEqual(sources.map((s) => s.id), ['bbc', 'aljazeera', 'dw', 'france24', 'un', 'usgs']);
   assert.equal(new Set(sources.map((s) => s.id)).size, sources.length);
   assert.equal(new Set(sources.map((s) => s.name)).size, sources.length);
   for (const s of sources) assert.equal(new URL(s.feed).protocol, 'https:');
@@ -56,4 +58,85 @@ test('drops repeated items and sport', () => {
 
 test('rejects something that is not RSS', () => {
   assert.throws(() => parseFeed('<html></html>', bbc), /not a readable RSS feed/);
+});
+
+const unItem = (n, date = 'Tue, 29 Dec 2026 12:00:00 +0000', guid = `https://news.un.org/en/story/2026/12/${n}`) =>
+  `<item><title>UN story ${n}</title><link>https://news.un.org/feed/view/en/story/2026/12/${n}</link><description>Text&amp;nbsp;</description><guid isPermaLink="true">${guid}</guid><pubDate>${date}</pubDate></item>`;
+
+test('UN News links go to the canonical page, not the feed’s redirect', () => {
+  const [story] = parseFeed(feed(unItem(1)), un);
+  assert.deepEqual([story.source, story.title, story.summary], ['un', 'UN story 1', 'Text']);
+  assert.equal(story.link, 'https://news.un.org/en/story/2026/12/1');
+  const [fallback] = parseFeed(feed(unItem(1, undefined, 'https://evil.example/1')), un);
+  assert.equal(fallback.link, 'https://news.un.org/feed/view/en/story/2026/12/1', 'an address elsewhere is never used');
+  assert.equal(parseFeed(feed(item('Elsewhere', 'https://shop.un.org/1')), un).length, 0);
+});
+
+test('the noon that UN News gives every article is kept as a date, not a time', () => {
+  const [dated, timed] = parseFeed(feed(unItem(1), unItem(2, 'Tue, 29 Dec 2026 15:04:00 +0000')), un);
+  assert.deepEqual([dated.publishedAt, dated.dateOnly], [Date.parse('2026-12-29T12:00:00Z'), true]);
+  assert.equal('dateOnly' in timed, false);
+  assert.equal('dateOnly' in parseFeed(feed(item('Noon', LINKS.bbc, 'Tue, 29 Dec 2026 12:00:00 GMT')), bbc)[0], false, 'other publishers mean it');
+});
+
+const significant = readFileSync(new URL('./fixtures/usgs-significant.json', import.meta.url), 'utf8');
+/** The recorded answer with changes to its first earthquake. */
+const changed = (change) => {
+  const body = JSON.parse(significant);
+  change(body.features[0], body);
+  return JSON.stringify(body);
+};
+
+test('earthquakes keep the official title, page, time, position and magnitude', () => {
+  const [ercis, hokkaido, california] = parseQuakes(significant, usgs);
+  assert.match(ercis.id, /^live-[\da-f]{12}$/);
+  assert.deepEqual({ ...ercis, id: null, summary: null }, {
+    id: null, summary: null, source: 'usgs', title: 'M 5.8 - 34 km ESE of Erciş, Turkey',
+    link: 'https://earthquake.usgs.gov/earthquakes/eventpage/us7000u7bn',
+    publishedAt: null, occurredAt: 1797716182332, magnitude: 5.8,
+    place: { name: '34 km ESE of Erciş, Turkey', lat: 38.91, lng: 43.7259, basis: 'reported' },
+    severity: null, severityMatch: null, topic: 'Earthquake', term: null,
+  });
+  assert.equal(ercis.summary, 'Magnitude 5.8 earthquake: 34 km ESE of Erciş, Turkey. Depth 10 km. The USGS marks this record as reviewed.');
+  assert.match(hokkaido.summary, /Depth 79\.7 km/);
+  assert.equal(california.magnitude, 3.65);
+  assert.match(california.summary, /^Magnitude 3\.7 /, 'rounded as in the USGS title');
+  assert.equal(new Set([ercis.id, hokkaido.id, california.id]).size, 3);
+});
+
+test('impact figures and alert levels are not repeated, and an unreviewed record says so', () => {
+  const [quake] = parseQuakes(changed((f) => { f.properties.status = 'automatic'; }), usgs);
+  assert.match(quake.summary, /automatic result.*not been reviewed/);
+  assert.doesNotMatch(JSON.stringify(quake), /yellow|felt|killed|662/);
+});
+
+test('an earthquake keeps its id when USGS revises it', () => {
+  const revised = parseQuakes(changed((f) => { Object.assign(f.properties, { mag: 6, title: 'M 6.0 - Turkey', updated: 1 }); }), usgs);
+  assert.equal(revised[0].id, parseQuakes(significant, usgs)[0].id);
+  assert.equal(revised[0].magnitude, 6);
+});
+
+test('missing details are left out, and zero is a real value', () => {
+  const [quake] = parseQuakes(changed((f) => { f.geometry.coordinates = [0, 0]; Object.assign(f.properties, { mag: null, place: null, title: '', status: undefined }); }), usgs);
+  assert.deepEqual([quake.place.lat, quake.place.lng, quake.place.name], [0, 0, '0.00, 0.00']);
+  assert.deepEqual([quake.magnitude, quake.title, quake.summary], [null, 'Earthquake - 0.00, 0.00', 'Earthquake: 0.00, 0.00. Magnitude not given.']);
+});
+
+test('an earthquake without a usable time, position or official page is dropped alone', () => {
+  const bad = [
+    (f) => { f.properties.time = null; }, (f) => { f.properties.time = '1797716182332'; }, (f) => { f.properties.time = 1e18; },
+    (f) => { f.geometry = null; }, (f) => { f.geometry.coordinates = {}; }, (f) => { f.geometry.coordinates = [43.7, null]; }, (f) => { f.geometry.coordinates = [43.7, 91, 10]; }, (f) => { f.geometry.coordinates = [181, 38.9, 10]; },
+    (f) => { f.properties.url = 'javascript:alert(1)'; }, (f) => { f.properties.url = 'https://evil.example/earthquakes/eventpage/us7000u7bn'; },
+    (f) => { f.properties.url = 'https://earthquake.usgs.gov/earthquakes/eventpage/us1'; }, (f) => { f.properties.url = 'https://earthquake.usgs.gov/'; },
+    (f) => { f.id = null; }, (f) => { f.properties = null; }, (f) => { f.properties.type = 'quarry blast'; }, (f) => { f.properties.status = 'deleted'; },
+    (f, body) => { body.features[0] = null; }, (f, body) => { body.features[0] = body.features[1]; },
+  ];
+  for (const change of bad) assert.equal(parseQuakes(changed(change), usgs).length, 2, String(change));
+});
+
+test('an empty list is a valid answer, but an unreadable one is not', () => {
+  assert.deepEqual(parseQuakes(changed((f, body) => { body.features = []; }), usgs), []);
+  const unreadable = ['', '<html></html>', 'null', '{}', '{"type":"FeatureCollection"}', '{"features":[]}',
+    changed((f, body) => { body.features = body.features.map(({ id }) => ({ id, properties: { type: 'earthquake' } })); })];
+  for (const body of unreadable) assert.throws(() => parseQuakes(body, usgs), /not a readable earthquake feed/, body.slice(0, 40));
 });

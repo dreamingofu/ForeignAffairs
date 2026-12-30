@@ -1,4 +1,5 @@
 import { places } from '../data/gazetteer.js';
+import { byline, sourceRole } from '../data/sources.js';
 
 // Groups articles that probably describe the same event, by comparing headline wording.
 // It prefers to miss a match over joining two different events, and it verifies nothing.
@@ -89,11 +90,20 @@ export function toStories(articles, pool = articles) {
   return [...stories.values()].map((story) => (story.group ? {
     ...story,
     coverage: pool.filter((a) => a.group === story.group).sort(newestFirst)
-      .map(({ id, source, title, link, publishedAt }) => ({ id, source, title, link, publishedAt })),
+      .map(({ id, source, title, link, publishedAt, dateOnly }) => ({ id, source, title, link, publishedAt, ...(dateOnly && { dateOnly }) })),
   } : story));
 }
 
-export const publisherCount = (story) => new Set((story.coverage ?? []).map((c) => c.source)).size;
+const sourcesOf = (story) => [...new Set((story.coverage ?? []).map((c) => c.source))];
+/** Different news publishers. An institution that reports on itself is not one. */
+export const publisherCount = (story) => sourcesOf(story).filter((id) => !sourceRole(id)).length;
+
+/** "2 publishers", with any institution named beside them. */
+export function publishersText(story) {
+  const count = publisherCount(story);
+  const institutions = sourcesOf(story).filter(sourceRole).map(byline);
+  return [...(count ? [`${count} ${count === 1 ? 'publisher' : 'publishers'}`] : []), ...institutions].join(' and ');
+}
 
 /** Takes a new response, but keeps the last headlines of any source the server has nothing for. */
 export function mergeLive(previous, { items, sources }) {

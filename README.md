@@ -29,16 +29,30 @@ To keep it running on an Android phone with Termux, see [docs/hosting.md](docs/h
 ## Demo and Live
 
 - **Demo** shows 16 invented stories set in real places. They are labelled "Illustrative" wherever they appear.
-- **Live** shows headlines from four public RSS feeds that need no key: BBC News (World), Al Jazeera, DW (World) and France 24. The server collects these fixed addresses in the background for as long as it runs, whether or not a page is open.
+- **Live** shows headlines from five public RSS feeds, BBC News (World), Al Jazeera, DW (World), France 24 and UN News, and the significant earthquakes of the past week from the US Geological Survey (USGS). None needs a key. The server collects these fixed addresses in the background for as long as it runs, whether or not a page is open.
 
-The feeds have no coordinates or severity. Meridian estimates both from keywords, says so on screen, and leaves a story off the map when it finds no place. Estimates can be wrong.
+The RSS feeds have no coordinates or severity. Meridian estimates both from keywords, says so on screen, and leaves a story off the map when it finds no place. Estimates can be wrong. Earthquakes are different: see [UN News and USGS](#un-news-and-usgs).
 
 Each source has its own schedule, time and error. If one fails, the others carry on, and the page keeps that source's last headlines, marked with the time they were received. A source that has never loaded shows nothing.
 
 Live also groups articles that are likely about the same event, and keeps a link to each original.
 
 - Articles join a group only if they were published within 24 hours of each other, have compatible places and share enough distinctive headline words. The rule (`src/lib/coverage.js`) misses many real matches in order to avoid false ones, but it can still be wrong.
-- The publisher count is the number of different publishers in the group. It does not mean a report was verified or independently confirmed, because publishers often share agency reports.
+- The publisher count is the number of different news publishers in the group. UN News is named beside it and not counted. It does not mean a report was verified or independently confirmed, because publishers often share agency reports.
+
+### UN News and USGS
+
+Neither is a news publisher, so their names always carry what they are: "UN institution" and "US government agency".
+
+**UN News** is the United Nations' own news service. Its articles can join a group, but the guide says that they give the institution's account and are not independent confirmation. Meridian shows the headline, the feed's short summary and a link to the canonical page, never the article text. The feed dates every article 12:00 UTC, whenever it appeared. Meridian therefore shows only the day, lists the article for any time window that touches that day, and compares it with other reports as if it was published at noon.
+
+**USGS** earthquakes keep the official title, event page, position, depth and magnitude.
+
+- The time is when the earthquake happened. It is labelled "occurred", kept in `occurredAt`, and never used as a publication time, so `publishedAt` is `null`. Earthquakes are therefore not grouped with news reports.
+- Severity is "not rated", because magnitude alone does not show harm. Meridian does not repeat the feed's alert level, felt reports or other impact fields.
+- The summary says whether USGS marks the record as reviewed or automatic. USGS can revise or withdraw either kind.
+- Many weeks have no significant earthquake. An empty list is a healthy answer, and the status box says so. A list in which no earthquake can be read counts as a failure.
+- The feed covers the whole week, so an earthquake that disappears from it was withdrawn, revised or is over a week old. It is not replayed from the archive, unless USGS has not answered since the server started.
 
 ### Reading a live story
 
@@ -53,16 +67,17 @@ With the keyboard, Tab reaches the bar and Enter jumps. Tab then continues from 
 
 ### How headlines stay current
 
-One collector starts when `npm run dev` or `npm run serve` begins to listen, and stops with it. It asks the four feeds independently, so a slow one holds up nobody. Pages only read what the collector holds: opening more tabs or pressing Refresh causes no extra feed requests.
+One collector starts when `npm run dev` or `npm run serve` begins to listen, and stops with it. It asks the six feeds independently, so a slow one holds up nobody. Pages only read what the collector holds: opening more tabs or pressing Refresh causes no extra feed requests.
 
 After each good answer, a feed is asked again when that answer stops being fresh according to its HTTP headers:
 
 - `Cache-Control: max-age` counts, or else `Expires`. Time the answer already spent in a cache (`Age`, `Date`) is subtracted.
 - The wait is never under 15 seconds or over five minutes. Without such headers it is one minute.
+- USGS is never asked more than once a minute, even after a failure.
 - `ETag` and `Last-Modified` are sent back, so a publisher that supports them can answer "not changed" (304) without sending the feed again.
 - After a failure the wait is 15 seconds, then doubles up to five minutes. A longer `Retry-After` is respected, up to a day. A feed that is silent for ten seconds counts as failed. Its last good headlines stay.
 
-When checked in December 2026, the BBC allowed about 4 seconds, so it is asked every 15. DW varied from 5 to 60 seconds. Al Jazeera and France 24 allowed five minutes.
+When checked in December 2026, the BBC allowed about 4 seconds, so it is asked every 15. DW varied from 5 to 60 seconds. Al Jazeera and France 24 allowed five minutes. USGS allowed one minute. UN News gave no limit, so it is asked once a minute, and its answer had already spent 16 minutes in a cache.
 
 The RSS `<ttl>` element is ignored on purpose. It is advice in whole minutes (BBC says 15, DW 10) and far coarser than the headers the same servers send. The price is more requests than `<ttl>` suggests, limited by the 15-second minimum.
 
@@ -80,10 +95,11 @@ The server keeps the reports it has seen for seven days, so the timeline can rep
 ### Limits of the sources
 
 - They are not live wires. A story appears when its publisher adds it to the feed, plus the wait described above: 15 seconds to five minutes when the feed is healthy.
+- `GET /api/news/status` measures that delay only from real publication times. It has no samples for USGS, or for UN News while its articles carry only a date.
 - Al Jazeera and France 24 offer general feeds, so features and videos appear too. Items marked as sport are skipped.
 - Summaries are cut to 300 characters. Links must be `https` pages on the publisher's own site, or the item is dropped.
 
-To add a source, add an entry to `src/data/sources.js`. It must be RSS 2.0.
+To add a source, add an entry to `src/data/sources.js`. It must be RSS 2.0, or the USGS GeoJSON format with `format: 'geojson'`. The file explains the other options.
 
 ## Country Intelligence
 

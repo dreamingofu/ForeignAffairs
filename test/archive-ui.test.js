@@ -76,6 +76,14 @@ test('the timeline uses publication time; undated archive entries need an observ
   assert.ok(inWindow(item('z', { hoursAgo: null }), time), 'undated current items keep today’s behaviour');
 });
 
+test('an archived earthquake follows the time it happened, not when it was seen', () => {
+  const quake = item('q', { source: 'usgs', hoursAgo: null, severity: null, occurredAt: now - 30 * HOUR, archivedAt: now - HOUR });
+  const [held] = combine([], takeArchive(undefined, { archiveItems: [quake, item('bad', { hoursAgo: null, occurredAt: 'soon' })] }));
+  const shown = (hours) => filterEvents([held], { now, hours }).filter((e) => inWindow(e, { now, hours })).length;
+  assert.deepEqual([held.occurredAt, shown(24), shown(72)], [now - 30 * HOUR, 0, 1]);
+  assert.equal(takeArchive(undefined, { archiveItems: [item('bad', { occurredAt: 'soon' })] }).items[0].occurredAt, null);
+});
+
 test('the summary states real coverage and says when the window reaches further back', () => {
   const archive = takeArchive(undefined, { archiveItems: [item('b')], archiveSince: now - 10 * HOUR });
   assert.match(archiveSummary(archive, { now, hours: 24 }), /1 earlier headline\b/);
