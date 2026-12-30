@@ -7,6 +7,8 @@ import { html, raw } from '../lib/html.js';
 import { countriesIn, countryForPlace } from './actors.js';
 import { historyFor, moneyFor, quoteFor, tradeTies } from './background.js';
 
+/** A heading that the guide’s section navigation can reach. */
+const section = (key, title) => html`<h2 class="label-heading" data-section="${key}" tabindex="-1">${title}</h2>`;
 const outside = raw('target="_blank" rel="noopener noreferrer"');
 const reviewed = new Date(`${REVIEWED}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 const money = new Set(['Trade', 'Energy', 'Economy']);
@@ -35,7 +37,7 @@ const countryRow = ({ country, word, from }) => html`<li><a href="countries.html
 function basis(story) {
   const reports = (story.coverage ?? []).length;
   const count = publisherCount(story);
-  return html`<h2 class="label-heading">What this rests on</h2>
+  return html`${section('sources', 'What this rests on')}
     <ul class="basis">
       <li><strong>The report.</strong> The headline and summary come from ${sourceName(story.source)}. Meridian has not verified them.</li>
       <li><strong>Related reports.</strong> ${reports > 1 ? `${reports} articles from ${count} ${count === 1 ? 'publisher' : 'publishers'} have similar headlines. That is not confirmation, because they may repeat one source.` : 'No other article on file has a similar headline. That says nothing about whether the report is right.'}</li>
@@ -46,20 +48,20 @@ function basis(story) {
 export function contextView(story, directory) {
   const found = countriesIn(story.title, story.summary, directory);
   if (!found.length) {
-    return html`<h2 class="label-heading">Countries in this story</h2>
+    return html`${section('countries', 'Countries in this story')}
       <p>No country with a page was recognised in the headline or summary. <a href="countries.html">Search all countries</a>.</p>${basis(story)}`;
   }
   const { pairs, entries } = historyFor(found, story, directory);
   const funds = moneyFor(found, directory).filter((m) => !entries.some((e) => e.href === m.href));
-  return html`<h2 class="label-heading">Countries in this story</h2>
+  return html`${section('countries', 'Countries in this story')}
     <ul class="actors">${found.map(countryRow)}</ul>
     ${found.length > 1 && html`<p class="fine">Named together does not mean allies, opponents or equal parts in the event.</p>`}
-    ${(pairs.length > 0 || entries.length > 0) && html`<h2 class="label-heading">Earlier history</h2>
+    ${(pairs.length > 0 || entries.length > 0) && html`${section('history', 'Earlier history')}
       ${pairs.map((p) => html`<p><a href="${p.href}">${p.here.name} and ${p.there.name}: shared history</a>. ${p.summary}</p>`)}
       ${entries.length > 0 && html`<ol class="past">${entries.map(entry)}</ol>`}
       <p class="fine">A selection from Meridian’s researched pages, reviewed ${reviewed}. Other events may matter as much.</p>`}
-    ${funds.length > 0 && html`<h2 class="label-heading">Money between them</h2><ul class="past">${funds.map(entry)}</ul>`}
-    <div id="context-archive"><p class="fine">Loading archived country facts…</p></div>
+    ${funds.length > 0 && html`${section('money', 'Money between them')}<ul class="past">${funds.map(entry)}</ul>`}
+    <div id="context-archive"><p class="fine" data-pending>Loading archived country facts…</p></div>
     ${basis(story)}`;
 }
 
@@ -78,11 +80,12 @@ export function archiveView(story, profiles, directory) {
   const ties = tradeTies(found, profiles, directory).sort((a, b) => about(b) - about(a)).slice(0, 5);
   const quotes = found.slice(0, 4).map((f) => ({ ...f, quote: quoteFor(f.country, profiles[f.country.slug], found, story, directory) })).filter((q) => q.quote);
   const goods = money.has(story.topic) ? found.slice(0, 3).filter((f) => typeof profiles[f.country.slug]?.exports === 'string') : [];
-  return html`<h2 class="label-heading">Trade and archived history</h2>
+  return html`${quotes.length > 0 && section('history', 'Archived history')}
+    ${quotes.map(({ country, quote }) => html`<blockquote><p>“${quote}”</p><footer class="fine"><a href="countries.html#/${country.slug}/history">${country.name}: history</a> · ${[profiles[country.slug].sources].flat().map((url, i) => html`${i > 0 && ' · '}<a href="${url}" ${outside}>archived text</a>`)}</footer></blockquote>`)}
+    ${section('money', 'Trade')}
     ${ties.length > 0 && html`<ul class="ties">${ties.map(tie)}</ul>`}
     ${goods.length > 0 && html`<ul class="ties">${goods.map((f) => html`<li>${first(own(named(f.country.name)))} main exports: ${profiles[f.country.slug].exports}</li>`)}</ul>`}
     ${!ties.length && html`<p>${found.length > 1 ? 'The archived lists of top trading partners do not link these countries. Smaller trade may exist.' : 'Only one country is named, so there is no trade between countries to compare.'} See ${found.map((f, i) => html`${i > 0 && ', '}<a href="countries.html#/${f.country.slug}/money">money in ${f.country.name}</a>`)}.</p>`}
-    ${quotes.map(({ country, quote }) => html`<blockquote><p>“${quote}”</p><footer class="fine"><a href="countries.html#/${country.slug}/history">${country.name}: history</a> · ${[profiles[country.slug].sources].flat().map((url, i) => html`${i > 0 && ' · '}<a href="${url}" ${outside}>archived text</a>`)}</footer></blockquote>`)}
     <p class="fine">Quoted from the CIA World Factbook, a US government view that closed on 4 February 2026. It predates later events, and trade shares cover only each country’s largest partners.</p>`;
 }
 

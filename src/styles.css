@@ -1,3 +1,6 @@
+/* Imported here, not in main.js, so that builds keep Leaflet’s rules before the overrides below. */
+@import 'leaflet/dist/leaflet.css';
+
 :root {
   --ink: #0c1626; --navy: #0b1b36; --soft: #45505e; --line: #c3c8ce; --blue: #0f5fd0; --sky: #d6e8f7;
   --high: #d9161c; --medium: #f28a0c; --low: #0d66e4;
@@ -124,6 +127,11 @@ main { position: relative; min-height: 0; outline: none; }
 .tag { padding: 4px 9px; border-radius: 5px; background: var(--sky); font: 400 13px/1.3 var(--ui); color: var(--navy); }
 .source { margin: 6px 0 4px; padding: 10px 14px; border-radius: 7px; background: #eef4f9; font: 400 14px/1.45 var(--ui); }
 .source.problem { background: #fdeedd; }
+.source .source-now { font-size: 15px; font-weight: 520; }
+.source .source-now button { font-weight: 400; }
+.source li { white-space: nowrap; }
+.archive-note { margin-top: 3px; }
+.archive-note summary { width: max-content; font: 400 13px/1.45 var(--ui); color: var(--soft); }
 .source ul { display: flex; flex-wrap: wrap; gap: 0 14px; margin: 3px 0; padding: 0; list-style: none; }
 .source .failed { color: #7a3b00; }
 .originals a { color: #0b4eae; }
@@ -135,6 +143,7 @@ main { position: relative; min-height: 0; outline: none; }
 .meta { font: 400 17px/1.4 var(--ui); color: #38424d; }
 .lead-story img { display: block; width: 100%; aspect-ratio: 474 / 204; object-fit: cover; }
 .lead-story h2 { margin: 17px 0 13px; font: 700 45px/1 var(--display); letter-spacing: -0.028em; }
+.lead-story h2.long { font-size: 36px; line-height: 1.06; letter-spacing: -0.022em; text-wrap: pretty; }
 .lead-story h2 a, .row a, .briefings h2 a { text-decoration: none; }
 .lead-story h2 a:hover, .row a:hover, .briefings h2 a:hover { text-decoration: underline; text-decoration-thickness: 2px; }
 .lead-story > p:not(.severity, .fine) { font-size: 17px; line-height: 1.45; }
@@ -182,6 +191,7 @@ article.guide { position: absolute; z-index: 1100; left: 21px; top: 25px; bottom
 .kicker span { margin-left: 18px; font-weight: 450; letter-spacing: 0.04em; }
 article.guide h1 { margin: 13px 0 16px; color: var(--forest); font: 620 60px/1.02 var(--display); letter-spacing: -0.042em; overflow-wrap: break-word; }
 article.guide h1.long { font-size: 44px; }
+article.guide h1.longer { font-size: 36px; line-height: 1.08; letter-spacing: -0.03em; text-wrap: pretty; }
 article.guide hr { height: 1px; margin: 17px 0 15px; border: 0; background: #8e958a; }
 article.guide .fine { margin-top: 12px; }
 article.guide .fine + .label-heading { margin-top: 15px; }
@@ -276,6 +286,8 @@ article.guide .fine + .label-heading { margin-top: 15px; }
   .guide .search { width: 220px; }
   .timeline strong { min-width: 0; margin-right: 34px; }
   .lead-story h2 { font-size: 38px; }
+  .lead-story h2.long { font-size: 32px; }
+  .source .source-now { font-size: 14px; }
   .inset { width: 200px; height: 108px; }
 }
 @media (max-width: 1080px) {

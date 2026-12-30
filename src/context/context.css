@@ -6,6 +6,20 @@
 .context p { margin-top: 6px; }
 article.guide .context .fine, article.guide .why-point .fine, article.guide .severity-why .fine { margin-top: 4px; }
 
+/* Section navigation. It sticks to the top of the scrolling guide. */
+.guide-scroll:has(.jumps) { padding-top: 0; } /* Padding here would leave a gap above the bar. */
+.guide-top:has(+ .jumps) { padding-top: 14px; }
+/* On the targets, not as scroll-padding on the guide, which would make focusing the bar itself scroll. */
+.jumps ~ * :is(a, button, summary), .jumps ~ :is(h1, h2) { scroll-margin-top: 56px; }
+.jumps { position: sticky; z-index: 2; top: 0; display: flex; align-items: center; justify-content: space-between; margin: 0 -30px 14px; padding: 0 30px; border-bottom: 1px solid #dcd7ca; background: var(--cream); }
+.jump-list { display: flex; gap: 13px; }
+.jumps button { min-height: 40px; padding: 2px 0 0; border: 0; border-bottom: 2px solid transparent; background: none; color: #4c5a4f; font: 520 15.5px/1 var(--display); white-space: nowrap; }
+.jumps button:hover:enabled:not([aria-current]) { color: var(--forest); border-color: #a9ad9f; }
+.jumps button[aria-current] { color: var(--forest); border-color: var(--rust); font-weight: 640; }
+.jumps .jump-back { color: var(--rust); font-style: italic; }
+.jumps .jump-back::before { content: '↩ ' / ''; font-style: normal; }
+@media (max-width: 860px) { .jumps { display: none; } } /* There the page scrolls, not the guide. */
+
 .severity-why { margin-top: 14px; padding: 8px 12px; border-radius: 6px; background: #efe9da; font: 400 15px/1.45 var(--ui); }
 .severity-why summary { padding: 2px 0; }
 .severity-why .dot { margin: 0 8px -2px 4px; }
