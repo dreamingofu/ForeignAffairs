@@ -11,7 +11,7 @@ const quake = (title, i) => ({
   properties: { type: 'earthquake', title, mag: 5.8, place: 'Turkey', time: 0, url: `https://earthquake.usgs.gov/earthquakes/eventpage/us${i}` },
 });
 const feed = (id, ...titles) => (id === 'usgs' ? JSON.stringify({ type: 'FeatureCollection', features: titles.map(quake) }) : `<rss version="2.0"><channel>${titles.map((title) =>
-  `<item><title>${title}</title><link>https://www.${sources.find((s) => s.id === id).hosts[0]}/${encodeURIComponent(title)}</link></item>`).join('')}</channel></rss>`);
+  `<item><title>${title}</title><link>${new URL(sources.find((s) => s.id === id).home).origin}/${encodeURIComponent(title)}</link></item>`).join('')}</channel></rss>`);
 /** Lets every answered request finish. Only timers and the date are mocked, so this takes no mocked time. */
 const settle = async () => { for (let i = 0; i < 10; i++) await new Promise(setImmediate); };
 const statusOf = (body, id) => body.sources.find((s) => s.id === id);

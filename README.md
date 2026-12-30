@@ -78,10 +78,10 @@ One collector starts when `npm run dev` or `npm run serve` begins to listen, and
 After each good answer, a feed is asked again when that answer stops being fresh according to its HTTP headers:
 
 - `Cache-Control: max-age` counts, or else `Expires`. Time the answer already spent in a cache (`Age`, `Date`) is subtracted.
-- The wait is never under 15 seconds or over five minutes. Without such headers it is one minute.
+- The wait from HTTP headers is never under 15 seconds or over five minutes, unless the feed sets a longer minimum below. Without such headers it is one minute.
 - Some feeds have a longer minimum, which also applies after a failure. It is one minute for USGS and BBC Mundo, five for the EU Council and the UK Foreign Office, and ten for the Federal Register and Global Voices.
 - `ETag` and `Last-Modified` are sent back, so a publisher that supports them can answer "not changed" (304) without sending the feed again.
-- After a failure the wait is 15 seconds, then doubles up to five minutes. A longer `Retry-After` is respected, up to a day. A feed that is silent for ten seconds counts as failed. Its last good headlines stay.
+- After a failure the wait is 15 seconds, then doubles up to five minutes (or the feed’s longer minimum above). A longer `Retry-After` is respected, up to a day. A feed that is silent for ten seconds counts as failed. Its last good headlines stay.
 
 When checked in December 2026, the BBC allowed about 4 seconds, so it is asked every 15. DW varied from 5 to 60 seconds. Al Jazeera and France 24 allowed five minutes. USGS allowed one minute. UN News gave no limit, so it is asked once a minute, and its answer had already spent 16 minutes in a cache.
 

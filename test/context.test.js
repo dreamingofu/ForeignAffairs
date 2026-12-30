@@ -186,3 +186,14 @@ test('diplomatic and remittance stories get a consequence; figurative fighting d
   assert.equal(whyPoints(story('Trump plans to ban money transfers from the US to Somalia'))[0].id, 'remittances');
   assert.deepEqual(whyPoints(story('Why a man is fighting to keep a Caribbean island the way it is')), []);
 });
+
+test('source notes in context include EU year and truncation, and Global Voices and UK attribution', () => {
+  const eu = story('Council adopts sanctions', 'Short', { source: 'eucouncil', publishedAt: Date.parse('2026-12-18T12:00:00Z'), summaryTruncated: true });
+  const euText = String(contextView(eu, directory));
+  assert.match(euText, /© European Union, 2026\./);
+  assert.match(euText, /Summary shortened to at most 300 characters by Meridian; original meaning preserved\./);
+  const gvText = String(contextView(story('Report', 'Short', { source: 'globalvoices', author: 'Jane Doe' }), directory));
+  assert.match(gvText, /Author: Jane Doe\..*Attributed to Global Voices under the Creative Commons Attribution 3\.0 licence \(https:\/\/creativecommons\.org\/licenses\/by\/3\.0\/\)\./);
+  const ukText = String(contextView(story('Statement', 'Short', { source: 'fcdo' }), directory));
+  assert.match(ukText, /Open Government Licence v3\.0/);
+});

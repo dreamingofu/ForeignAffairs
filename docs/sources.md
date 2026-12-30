@@ -14,7 +14,7 @@ Each address was read with Node on 30 December 2026.
 | [UK Foreign Office](https://www.gov.uk/search/news-and-communications.atom?organisations%5B%5D=foreign-commonwealth-development-office) | Statements, speeches and news | English | UK government department | `www.gov.uk` | 5 minutes |
 | [Federal Register](https://www.federalregister.gov/api/v1/documents.rss?conditions%5Bagencies%5D%5B%5D=foreign-assets-control-office) | Notices of OFAC, the US sanctions office | English | US government sanctions notices | `www.federalregister.gov` | 10 minutes |
 
-The README describes [UN News and USGS](../README.md#un-news-and-usgs).
+These five feeds enforce exact `https://` origins (no subdomains and no custom ports). The README describes [UN News and USGS](../README.md#un-news-and-usgs).
 
 ## What the times mean
 
@@ -36,6 +36,7 @@ A feed is asked again when its HTTP headers say that the answer is old. The wait
 | `sourceLanguage(id)` | The language of headline and summary as a BCP 47 tag, `en` when nothing else is set |
 | `publisherOf(id)` | One id for all feeds of a publisher. BBC News and BBC Mundo both give `bbc` |
 | `sourceRole(id)` | What an official source is, or `null` for a news publisher |
+| `sourceNote(id, item)` | The source note and attribution, adding Global Voices author and CC BY 3.0 URL, `© European Union` with release year for EU Council, and noting when Meridian shortened the summary |
 | `byline(id)` | The name with role and language, such as "BBC Mundo (in Spanish)" |
 
 Items carry no language of their own. Severity, topic, key term and place come from `src/lib/estimate.js` for every language.
@@ -43,9 +44,9 @@ Items carry no language of their own. Severity, topic, key term and place come f
 ## Terms
 
 - **BBC Mundo.** The [BBC terms](https://www.bbc.co.uk/usingthebbc/terms-of-use/) let people add the BBC News feed to a website when it is unchanged and credited with a link. Business use needs permission. They do not name BBC Mundo, so Meridian shows only its headlines, the credit and the link, and no logo.
-- **Global Voices.** Its [republishing guidelines](https://globalvoices.org/about/global-voices-attribution-policy/) allow any use with credit, under [Creative Commons Attribution 3.0](https://creativecommons.org/licenses/by/3.0/).
-- **UK Foreign Office.** Most content is under the Open Government Licence, and [GOV.UK offers its feeds](https://www.gov.uk/help/terms-conditions) to other websites.
-- **EU Council.** Its [copyright notice](https://www.consilium.europa.eu/en/about-site/copyright/) is reported to allow reuse with credit. The page refused automated reading, so this comes from a search result and needs a look in a browser.
+- **Global Voices.** Its [republishing guidelines](https://globalvoices.org/about/global-voices-attribution-policy/) allow any use with credit, under [Creative Commons Attribution 3.0](https://creativecommons.org/licenses/by/3.0/). For Global Voices, `server/news.js` reads `<dc:creator>` into `item.author` when present; `sourceNote(id, item)` names the author, links the licence URL (`https://creativecommons.org/licenses/by/3.0/`), and notes when Meridian shortens a summary. `src/main.js` still needs to pass the item to `sourceNote(e.source, e)` and display `e.author` near the original link (or switch Global Voices to `headlinesOnly` if author attribution near the link is not yet rendered).
+- **UK Foreign Office.** Most content is under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/), and [GOV.UK offers its feeds](https://www.gov.uk/help/terms-conditions) to other websites. The source note includes the Open Government Licence v3.0 attribution (unless stated otherwise on the linked page), and notes when Meridian shortens a summary.
+- **EU Council.** Its [copyright notice](https://www.consilium.europa.eu/en/about-site/copyright/) (checked in a browser) allows reuse with attribution, provided changes are marked and the original meaning is preserved. The source note credits `© European Union` with the release year, and explicitly notes when Meridian shortens a summary (at most 300 characters) without changing its meaning.
 - **Federal Register.** This is the official journal of the US government. Its terms page refused automated reading and was not checked.
 
 Check these again before any commercial use.

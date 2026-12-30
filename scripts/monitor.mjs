@@ -16,7 +16,7 @@ const BODY_LIMIT = 32 * 1024 * 1024;
 const WAIT_LIMIT = 900; // Seconds.
 const WAIT_PAUSE = 10 * SECOND;
 
-// The collector asks every healthy feed at least once in five minutes, and gives up on a request after ten seconds.
+// The scheduler caps HTTP waits at five minutes unless a source sets a longer minWait (currently up to ten), and gives up on a request after ten seconds.
 const OVERDUE = 2 * MINUTE; // Later than its own plan by this much, the collector is stuck.
 const NEWS_LIMIT = 10 * MINUTE; // At least one source must have loaded within this time.
 const SOURCE_LIMIT = 30 * MINUTE; // A source without success for longer is broken, not just unlucky.

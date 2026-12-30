@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { parseFeed, parseQuakes } from '../server/news.js';
 import { readFileSync } from 'node:fs';
 import { estimateLocation, estimateSeverity, estimateTopic, matchTerm } from '../src/lib/estimate.js';
-import { byline, publisherOf, safeLink, sourceLanguage, sourceRole, sources } from '../src/data/sources.js';
+import { byline, publisherOf, safeLink, sourceLanguage, sourceNote, sourceRole, sources } from '../src/data/sources.js';
 
 const [bbc, aljazeera] = sources;
 const [un, usgs] = ['un', 'usgs'].map((id) => sources.find((s) => s.id === id));
@@ -157,12 +157,54 @@ test('a source in another language says so beside its name', () => {
   assert.equal(byline('eucouncil'), 'EU Council (EU institution)');
 });
 
-test('new sources accept only their own exact hosts', () => {
+test('new sources accept only their own exact origins', () => {
   const good = { mundo: 'https://www.bbc.com/mundo/articles/a', globalvoices: 'https://globalvoices.org/2026/a', eucouncil: 'https://www.consilium.europa.eu/en/press/a', fcdo: 'https://www.gov.uk/government/news/a', ofac: 'https://www.federalregister.gov/documents/a' };
   for (const [id, link] of Object.entries(good)) {
     assert.equal(safeLink(link, id), link);
-    for (const bad of [link.replace('https:', 'http:'), link.replace(/(https:..[^/]+)/, '$1.evil.example'), 'https://europa.eu/a', 'https://service.gov.uk/a']) assert.equal(safeLink(bad, id), null, bad);
+    const { host, pathname } = new URL(link);
+    for (const bad of [
+      link.replace('https:', 'http:'),
+      link.replace(/(https:..[^/]+)/, '$1.evil.example'),
+      `https://sub.${host}${pathname}`,
+      `https://${host}:8443${pathname}`,
+      'https://europa.eu/a',
+      'https://service.gov.uk/a',
+    ]) assert.equal(safeLink(bad, id), null, bad);
   }
+  assert.equal(safeLink('https://sub.globalvoices.org/path', 'globalvoices'), null);
+  assert.equal(safeLink('https://www.gov.uk:8443/test', 'fcdo'), null);
+  assert.equal(safeLink('https://m.bbc.com/mundo/articles/a', 'mundo'), null);
+  // Older feeds keep trusted subdomains while rejecting custom ports.
+  assert.equal(safeLink('https://news.bbc.co.uk/news/1', 'bbc'), 'https://news.bbc.co.uk/news/1');
+  assert.equal(safeLink('https://www.dw.com/en/a', 'dw'), 'https://www.dw.com/en/a');
+  assert.equal(safeLink('https://www.bbc.co.uk:8443/news/1', 'bbc'), null);
+});
+
+test('source notes carry required attribution, EU year, and explicit truncation', () => {
+  const [euLong] = parseFeed(feed(item('Decision', 'https://www.consilium.europa.eu/en/press/a', 'Fri, 18 Dec 2026 12:00:00 GMT').replace('Tom &amp; co', 'word '.repeat(100))), eucouncil);
+  const [euShort] = parseFeed(feed(item('Brief', 'https://www.consilium.europa.eu/en/press/b', 'Fri, 18 Dec 2026 12:00:00 GMT')), eucouncil);
+  assert.equal(euLong.summaryTruncated, true);
+  assert.equal('summaryTruncated' in euShort, false);
+  assert.match(sourceNote('eucouncil', euLong), /© European Union, 2026\./);
+  assert.match(sourceNote('eucouncil', euLong), /shortened.*300 characters.*original meaning preserved/i);
+  assert.match(sourceNote('eucouncil', euShort), /© European Union, 2026\./);
+  assert.doesNotMatch(sourceNote('eucouncil', euShort), /shortened/i);
+  assert.match(sourceNote('eucouncil', { publishedAt: null }), /© European Union\./);
+  assert.doesNotMatch(sourceNote('eucouncil', { publishedAt: null }), /202\d/);
+  assert.match(sourceNote('globalvoices', { author: 'Jane Doe', summaryTruncated: true }), /Author: Jane Doe\..*Attributed to Global Voices.*Creative Commons Attribution 3\.0 licence \(https:\/\/creativecommons\.org\/licenses\/by\/3\.0\/\).*shortened/i);
+  assert.doesNotMatch(sourceNote('globalvoices', {}), /Author:|shortened/i);
+  assert.match(sourceNote('globalvoices', {}), /https:\/\/creativecommons\.org\/licenses\/by\/3\.0\//);
+  const [gvAuthor] = parseFeed(feed(item('Community report', 'https://globalvoices.org/a', undefined, '<dc:creator>Ana &amp; Leo</dc:creator>')), globalvoices);
+  const [gvMulti] = parseFeed(feed(item('Joint report', 'https://globalvoices.org/b', undefined, '<dc:creator>Ana</dc:creator><dc:creator>&lt;b&gt;Leo&lt;/b&gt;</dc:creator>')), globalvoices);
+  const [gvObj] = parseFeed(feed(item('Nested report', 'https://globalvoices.org/d', undefined, '<dc:creator><b>Leo</b></dc:creator>')), globalvoices);
+  const [gvNone] = parseFeed(feed(item('Plain report', 'https://globalvoices.org/c')), globalvoices);
+  assert.equal(gvAuthor.author, 'Ana & Leo');
+  assert.equal(gvMulti.author, 'Ana, Leo');
+  assert.equal('author' in gvObj, false);
+  assert.equal('author' in gvNone, false);
+  assert.equal('author' in parseFeed(feed(item('BBC report', LINKS.bbc, undefined, '<dc:creator>Ignored</dc:creator>')), bbc)[0], false);
+  assert.match(sourceNote('fcdo', {}), /Open Government Licence v3\.0/);
+  assert.match(sourceNote('fcdo', { summaryTruncated: true }), /Open Government Licence v3\.0.*shortened/i);
 });
 
 test('Spanish reports go through the same estimates as English ones', () => {
