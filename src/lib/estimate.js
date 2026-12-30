@@ -1,21 +1,36 @@
 import { places } from '../data/gazetteer.js';
 import { glossary } from '../data/glossary.js';
+import { isSpanish } from './language.js';
+import { meansSomethingElse, namePattern, sameCountry } from './names.js';
 
 // Everything here is a keyword heuristic. The interface labels its results as estimates.
 
-const index = places.map((p) => ({ ...p, regex: new RegExp(`\\b(${p.names.join('|')})\\b`, 'g') }));
+function indexOf(language) {
+  const byName = new Map(places.flatMap((p) => [...p.names, ...(language === 'es' ? p.es : [])].map((name) => [name, p])));
+  return { byName, pattern: namePattern(byName.keys()) };
+}
+const indexes = { en: indexOf('en'), es: indexOf('es') };
 
-const NEAR = /\b(in|on|near|at|off|inside|across|over|hits?|strikes?|struck)\s+(the |an? |northern |southern |eastern |western |central )?$/i;
-const NATIONALITY = /(an|ans|ian|ians|ish|ese|ch|sh|i|is|Greeks?|Thai|Dutch|Czech|Slovak|Kazakh|Filipino|Argentine)$/;
+const NEAR = {
+  en: /\b(?:(?:in|on|near|at|off|inside|across|over|hits?|strikes?|struck)\s+(?:the |an? |northern |southern |eastern |western |central )?|(?:city|town|region|province|capital) of )$/i,
+  es: /(?<![\p{L}\d])(?:en|sobre|contra|cerca de|hacia|ciudad de|sacude|golpea) (?:el |la |los |las )?(?:(?:norte|sur|este|oeste|centro) de )?$/iu,
+};
+const NATIONALITY = /(?:ans?|ians?|ish|ese|ch|sh|i|is|Greeks?|Thai|Dutch|Czech|Slovak|Swiss|Cypriot|Icelandic|Greenlandic|Kazakh|Uzbek|Kyrgyz|Tajik|Turkmen|Filipino|Argentine|Maltese|Togolese)$/;
+// Places and people whose names only end like a nationality.
+const NAMES = new Set(['Tehran', 'Amman', 'Abidjan', 'Erdogan', 'Taliban', 'Delhi', 'Mumbai', 'Modi', 'Karachi', 'Nairobi', 'Helsinki', 'Tbilisi', 'Hanoi', 'Bali', 'Abu Dhabi', 'Orban', 'Bangui']);
 // "An Italian dog" or "a Ukrainian pilot" says who, not where.
-const WHO = /^\s+(man|woman|men|women|dog|cat|pilot|tourists?|cop|chef|actor|actress|singer|player|star|student|footballer|teenager|national|citizen|billionaire)\b/i;
+const WHO = /^\s+(?:man|woman|men|women|dog|cat|pilot|tourists?|cop|chef|actor|actress|singer|player|star|student|footballer|teenager|nationals?|citizens?|billionaire|Space Agency|embassy|consulate|ambassador|envoy|delegation|NGO|charity|newspaper|broadcaster|company|firm)\b/i;
 
 // Scores are ordered: named place in the headline, named place in the summary, then nationality alone.
-function score(text, place, inTitle) {
-  let best = null;
-  for (const m of text.matchAll(place.regex)) {
-    const near = NEAR.test(text.slice(0, m.index));
-    const nationality = m[0] !== place.names[0] && !place.city && NATIONALITY.test(m[0]);
+function scores(text, inTitle, language) {
+  const { byName, pattern } = indexes[language];
+  const best = new Map();
+  for (const m of text.matchAll(pattern)) {
+    const place = byName.get(m[0]);
+    if (!place || meansSomethingElse(m[0], text, m.index)) continue;
+    const near = NEAR[language].test(text.slice(0, m.index));
+    const nationality = m[0] !== place.names[0] && !place.city && !NAMES.has(m[0])
+      && (place.es.includes(m[0]) && language === 'es' ? /^\p{Ll}/u.test(m[0]) : NATIONALITY.test(m[0]));
     if (nationality && !near && WHO.test(text.slice(m.index + m[0].length))) continue;
     let value = nationality ? (near ? 4 : 1) : 4;
     if (inTitle) value += nationality && !near ? 0.5 : 4;
@@ -23,23 +38,28 @@ function score(text, place, inTitle) {
     if (place.city) value += 1.5;
     if (place.actor) value -= 3;
     const basis = nationality ? 'nationality' : inTitle ? 'headline' : 'summary';
-    if (!best || value > best.value) best = { value, at: m.index + (inTitle ? 0 : 1000), basis, near, place };
+    if (!best.has(place) || value > best.get(place).value) best.set(place, { value, at: m.index + (inTitle ? 0 : 1000), basis, near, place });
   }
-  return best;
+  return [...best.values()];
 }
 
-/** Best guess at where a story is set, or null when the text is silent or ambiguous. */
+/**
+ * Best guess at where a story is set, or null when the text is silent or ambiguous.
+ * `also` names other places in the headline that are just as likely.
+ */
 export function estimateLocation(title, summary = '') {
-  const found = index
-    .flatMap((place) => [score(title, place, true), score(summary, place, false)])
-    .filter(Boolean)
-    .sort((a, b) => b.value - a.value || a.at - b.at);
-  const [winner] = found;
-  if (!winner) return null;
-  const rival = found.find((f) => f.place !== winner.place);
-  if (winner.basis === 'nationality' && !winner.near && rival?.value === winner.value) return null;
+  const language = isSpanish(`${title} ${summary}`) ? 'es' : 'en';
+  const found = [...scores(title, true, language), ...scores(summary, false, language)].sort((a, b) => b.value - a.value || a.at - b.at);
+  const [first] = found;
+  if (!first) return null;
+  // "A Ukrainian city" in the headline is made precise by the city that the summary names.
+  const winner = (first.basis === 'nationality' && found.find((f) => f.place.city && f.near && sameCountry(f.place.label, first.place.label))) || first;
   const { label: name, lat, lng } = winner.place;
-  return { name, lat, lng, basis: winner.basis };
+  const rivals = found.filter((f) => f.value === first.value && !sameCountry(f.place.label, name));
+  // A list of countries in the summary, or two nationalities, does not say where.
+  if (rivals.length && (winner.basis === 'summary' || (winner.basis === 'nationality' && !winner.near))) return null;
+  const also = [...new Set(rivals.map((f) => f.place.label))].slice(0, 2);
+  return { name, lat, lng, basis: winner.basis, ...(also.length && { also }) };
 }
 
 // Wording that looks alarming but means something else. It is blanked before anything is scored.
