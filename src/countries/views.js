@@ -2,6 +2,7 @@
 import landPath from '../data/land-path.json';
 import { icons } from '../icons.js';
 import { html, raw } from '../lib/html.js';
+import { deepProfiles, pairs } from './deep/index.js';
 import { EVIDENCE } from './evidence.js';
 import { mentionedCountries } from './lib.js';
 import { fold } from './match.js';
@@ -42,7 +43,7 @@ function marked(text, query) {
   });
 }
 
-const loadProblem = html`<p class="source problem" role="alert">The archived country histories did not load. Country names and the researched Cuba and Iran material still work. <button data-action="retry">Try again</button></p>`;
+const loadProblem = html`<p class="source problem" role="alert">The archived country histories did not load. Country names and the researched entries still work. <button data-action="retry">Try again</button></p>`;
 const loadState = ({ profiles, failed }) => (failed ? loadProblem : !profiles && html`<p class="source">Loading the archived country histories…</p>`);
 
 const topicHit = (hit, query) => html`<li><a href="${hit.href}"><strong>${hit.archived ? hit.country : hit.title}</strong></a>
@@ -78,18 +79,22 @@ export function resultsView({ query, countries, topics, profiles, failed }) {
 const nameLink = (c) => html`<li><a href="#/${c.slug}">${c.name}</a>${c.un !== 'member' && html` <small>${c.un === 'observer' ? 'UN observer' : 'not a UN member'}</small>`}</li>`;
 const TOPICS = ['oil', 'independence', 'sanctions', 'vaccine', 'civil war', 'nuclear', 'coffee', 'credit'];
 
+const firstSentence = (text) => text.match(/^.*?[.!?](?=\s|$)/)?.[0] ?? text;
+
 export function directoryList(directory, state) {
+  const place = (slug) => directory.find((c) => c.slug === slug);
+  const researched = Object.values(deepProfiles).map((d) => ({ ...d, name: place(d.slug).name }));
   const regions = Object.entries(Object.groupBy(directory, (c) => c.region)).sort(([a], [b]) => a.localeCompare(b));
   return html`
     <p class="chips"><span>Topics</span>${TOPICS.map((t) => html`<a href="#/find/${encodeURIComponent(t)}">${t}</a>`)}</p>
     ${state.failed && loadProblem}
-    <section class="featured" aria-labelledby="featured">
+    <section class="featured" aria-labelledby="featured" style="grid-template-columns: repeat(auto-fit, minmax(min(100%, max(210px, 100% / ${researched.length + Object.keys(pairs).length} - 1px)), 1fr))">
       <h2 id="featured">Researched in depth</h2>
-      <a href="#/cuba"><strong>Cuba</strong><span>From Spanish rule to the crisis of 2026</span></a>
-      <a class="tie" href="#/cuba/iran"><strong>Cuba and Iran</strong><span>Their shared history, and the money behind it</span></a>
-      <a href="#/iran"><strong>Iran</strong><span>From Persepolis to the war of 2026</span></a>
+      ${researched.map((d) => html`<a href="#/${d.slug}"><strong>${d.name}</strong><span>${firstSentence(d.summary)}</span></a>`)}
+      ${Object.values(pairs).map((p) => html`<a class="tie" href="#/${p.key}"><strong>${p.slugs.map((slug) => place(slug).name).join(' and ')}</strong><span>Their shared history, year by year</span></a>`)}
     </section>
-    <p class="coverage">Coverage is uneven. Cuba and Iran were researched from many sources. The other ${directory.length - 2} pages reuse the archived CIA World Factbook, a US government reference that closed on 4 February 2026.</p>
+    <a class="tie-banner" href="relationships.html"><strong>Relationship map</strong><span>Dated ties, trade partners and shared organisations for every country</span></a>
+    <p class="coverage">Coverage is uneven. ${new Intl.ListFormat('en-GB').format(researched.map((d) => d.name))} were researched from many sources. The other ${directory.length - researched.length} pages reuse the archived CIA World Factbook, a US government reference that closed on 4 February 2026.</p>
     ${regions.map(([region, places]) => html`<h2 class="section">${region} <span class="count">${places.length}</span></h2><ul class="names">${places.map(nameLink)}</ul>`)}`;
 }
 
@@ -123,7 +128,7 @@ export function pairView(pair, here, there) {
     <h1 tabindex="-1">${here.name} and ${there.name}</h1>
     <p class="intro">${pair.summary}</p>
     ${sourceList(pair.summarySources)}
-    <p class="links"><a class="primary" href="#/${here.slug}">${here.name}’s own history</a><a class="primary" href="#/${there.slug}">${there.name}’s own history</a></p>
+    <p class="links"><a class="primary" href="#/${here.slug}">${here.name}’s own history</a><a class="primary" href="#/${there.slug}">${there.name}’s own history</a><a class="primary" href="relationships.html?country=${here.slug}&amp;with=${there.slug}">See both on the relationship map</a></p>
     <p class="fine">Sources reviewed ${longDate(pair.reviewed)}. Recent events may have moved on.</p>
     </div>${locator([here, there])}</div>
     <dl class="points">${pair.points.map(([name, text]) => html`<div><dt>${name}</dt><dd>${text}</dd></div>`)}</dl>
@@ -232,6 +237,7 @@ export function countryView(place, { profile, failed, deep, shared, directory })
     <h1 tabindex="-1">${place.name}</h1>
     <p class="status">${place.status}</p>
     ${deep && html`<p class="intro">${deep.summary}</p>`}
+    <p class="links"><a class="primary" href="relationships.html?country=${place.slug}">See ${place.name} on the relationship map</a></p>
     ${shared.map((pair) => {
       const other = directory.find((c) => c.slug === pair.slugs.find((s) => s !== place.slug));
       return html`<a class="tie-banner" href="${base}/${other.slug}"><strong>${place.name} and ${other.name}: their shared history</strong><span>Politics, vaccines, credit and security, year by year</span></a>`;
