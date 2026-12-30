@@ -1,0 +1,111 @@
+.watch-daily {
+  font-family: var(--ui);
+  color: var(--ink);
+}
+.watch-daily__head h2 {
+  margin: 0;
+  color: var(--navy);
+  font: 700 22px/1.2 var(--display);
+  letter-spacing: -0.015em;
+}
+.watch-daily__head {
+  padding-top: 8px;
+}
+.watch-daily__range,
+.watch-daily__summary,
+.watch-daily__status,
+.watch-daily__empty {
+  color: var(--soft);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.watch-daily__range {
+  margin: 5px 0 0;
+  font-variant-numeric: tabular-nums;
+}
+.watch-daily__summary {
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  border: 1px solid #d5e0ea;
+  border-radius: 7px;
+  background: #f2f6fa;
+  color: var(--navy);
+}
+.watch-daily__empty {
+  margin: 16px 0;
+}
+.watch-daily__status {
+  margin: 16px 0;
+}
+.watch-daily__list {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.watch-daily__item {
+  padding: 16px 0;
+  border-top: 1px solid #dfe4ea;
+}
+.watch-daily__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--soft);
+  font-size: 12.5px;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+.watch-daily__severity {
+  color: var(--navy);
+  font-weight: 700;
+}
+.watch-daily__severity.high {
+  color: #9e1116;
+}
+.watch-daily__severity.medium {
+  color: #8a4a00;
+}
+.watch-daily__title {
+  display: inline-block;
+  margin-top: 7px;
+  color: var(--navy);
+  font: 700 17px/1.35 var(--display);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.watch-daily__title:hover {
+  text-decoration-thickness: 2px;
+}
+.watch-daily__title:focus-visible {
+  outline: 3px solid #0b4eae;
+  outline-offset: 3px;
+}
+.watch-daily__byline {
+  margin: 6px 0 0;
+  color: var(--soft);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.watch-daily__archive {
+  margin: 6px 0 0;
+  color: var(--soft);
+  font-size: 12px;
+  line-height: 1.35;
+}
+.watch-daily__reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 7px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.watch-daily__reasons li {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #edf2f6;
+  color: var(--navy);
+  font-size: 12px;
+  line-height: 1.4;
+}
