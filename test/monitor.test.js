@@ -288,8 +288,9 @@ test('GitHub gets one annotation per problem, and only there', async () => {
 });
 
 test('the monitor understands what this version of Meridian really answers', async (t) => {
-  const feed = '<rss><channel><title>A feed without items</title></channel></rss>';
-  const service = createNewsService({ now: () => NOW, fetch: async () => new Response(feed) });
+  const rss = '<rss><channel><title>A feed without items</title></channel></rss>';
+  const quakes = '{"type":"FeatureCollection","features":[]}'; // USGS answers so in a week without significant earthquakes.
+  const service = createNewsService({ now: () => NOW, fetch: async (url) => new Response(url.endsWith('.geojson') ? quakes : rss) });
   t.after(() => service.stop());
   const { body } = await service.getEncoded();
   await new Promise(setImmediate);
@@ -300,5 +301,6 @@ test('the monitor understands what this version of Meridian really answers', asy
   });
   assert.equal(r.code, 0, r.output);
   assert.match(r.output, /bbc: 0 items/);
+  assert.match(r.output, /^OK +status +usgs: 0 items/m);
   assert.deepEqual(r.output.match(/DEGRADED +status .*/g).length, 1, 'only the archive, which this service lacks');
 });
