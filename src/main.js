@@ -20,6 +20,7 @@ import { clock, eventTime, filterEvents, stamp, statedTime, timeAgo, timelineLab
 import { html, raw } from './lib/html.js';
 import { liveMessage } from './lib/live-message.js';
 import { createLiveUpdates } from './lib/live-updates.js';
+import { startingMode } from './lib/mode.js';
 import { keepPlace, paint } from './lib/redraw.js';
 import { createMap, insetMarkup } from './map.js';
 
@@ -35,7 +36,7 @@ const store = {
 };
 
 const state = {
-  mode: store.read('meridian-mode', 'demo') === 'live' ? 'live' : 'demo',
+  mode: startingMode(store.read('meridian-mode', null)),
   hours: 24, topic: '', severity: '', query: '', position: 1, playing: false, tour: -1, satellite: false,
   saved: store.read('meridian-saved', []),
   // `items` is the current feed. `all` adds the archive, for the timeline, search and old links.
@@ -94,7 +95,7 @@ function originals(e) {
 const archiveNote = (e) => e.archived && html`<p class="fine archived"><span class="tag">Archived</span> ${statedTime(e)} ${e.archivedAt ? `First seen by Meridian ${stamp(e.archivedAt)}.` : 'Time first seen not recorded.'} ${state.live.sources.some((s) => s.id === e.source && s.fetchedAt !== null) ? 'Not in the publisher’s current feed.' : 'The publisher’s feed is not available now.'}</p>`;
 const placeNote = (e) => {
   if (!e.place) return 'No location estimate';
-  return e.place.basis === 'reported' ? `${e.place.name} (location from ${sourceName(e.source)})` : `Near ${e.place.name} (estimated)`;
+  return e.place.basis === 'reported' ? `${e.place.name} (location from ${sourceName(e.source)})` : `Near ${[e.place.name, ...(e.place.also ?? [])].join(' or ')} (estimated${e.place.also ? ', the headline does not settle which' : ''})`;
 };
 
 function saveButton(e) {
@@ -337,7 +338,7 @@ function renderGuide(e) {
   const neighbour = (step) => demoEvents[(at + step + demoEvents.length) % demoEvents.length].id;
   const pad = (n) => String(n).padStart(2, '0');
   const located = e.place?.basis === 'reported' ? `Location given by ${sourceName(e.source)}: ${e.place.name}, at latitude ${e.place.lat}, longitude ${e.place.lng}.`
-    : e.place ? `Location estimated from ${e.place.basis === 'nationality' ? 'a nationality in the text' : `the ${e.place.basis}`}: ${e.place.name}.` : 'No location could be estimated.';
+    : e.place ? `Location estimated from ${e.place.basis === 'nationality' ? 'a nationality in the text' : `the ${e.place.basis}`}: ${[e.place.name, ...(e.place.also ?? [])].join(' or ')}.${e.place.also ? ' The headline does not settle which, so the map shows the first.' : ''}` : 'No location could be estimated.';
   $('#guide').innerHTML = html`
     <div class="guide-scroll" tabindex="0" role="group" aria-label="Guide text">
       <div class="guide-top"><a class="back" href="#/">${icons.left} World view</a>${saveButton(e)}</div>
