@@ -133,6 +133,8 @@ The view lists each lane in rank order and links both to the Meridian story guid
 
 Each story shows a short **source assessment**. Open it for the reasons, any points to check, such as repeated headlines, disputed wording or conflicting figures, and links to the official and publisher accounts, listed separately. It describes who reports a story and how, not whether it is true.
 
+**Relationship map**, beside the page title, opens `relationships.html`. An open source assessment also has an **Explore ties** link when the report names one or two countries, and a Live story guide has one when it names two. The headline decides which two. When it names more, no pair is picked, and an estimated place alone gives no link. The link shows which countries are named. It does not say that they are allies, opponents or related through the event.
+
 ## Country Intelligence
 
 `countries.html`, linked as Countries, has a searchable page for each country with history, ties, money and security. Some countries, such as Cuba and Iran, have researched, sourced timelines. The other pages use archived CIA World Factbook text. Details: [docs/country-intelligence.md](docs/country-intelligence.md).
