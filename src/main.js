@@ -6,6 +6,7 @@ import '@fontsource-variable/noto-sans';
 import './styles.css';
 import './context/context.css';
 import './watch/watch.css';
+import { parseDailyRoute } from './watch/push-client.js';
 import { createWatch } from './watch/ui.js';
 import { archiveSummary, combine, inWindow, preferCurrent, splitStories, takeArchive } from './context/archive.js';
 import { followSections } from './context/jumps.js';
@@ -61,13 +62,14 @@ const route = () => {
   return { name: ['story', 'briefings', 'learn', 'glossary', 'saved'].includes(name) ? name : 'map', id };
 };
 const isWatchlist = () => location.hash.replace(/^#\/?/, '').split('/')[0] === 'watchlist';
+const isWatchOverlay = () => isWatchlist() || parseDailyRoute(location.hash).open;
 const announce = (text) => { $('#announcer').textContent = text; };
 const watch = createWatch({
   directory,
   onAnnounce: announce,
   onKeepAliveChange: () => followLive(),
   onClose: () => {
-    if (isWatchlist()) history.replaceState(history.state, '', `${location.pathname}${location.search}#/`);
+    if (isWatchOverlay()) history.replaceState(history.state, '', `${location.pathname}${location.search}#/`);
   },
   onOpenStory: (id) => { location.hash = `#/story/${id}`; },
 });
@@ -553,9 +555,11 @@ function render() {
     target?.scrollIntoView?.({ block: 'center' });
     focus = target || $('#page h1');
   }
-  if (!first && !isWatchlist()) focus?.focus({ preventScroll: true });
+  if (!first && !isWatchOverlay()) focus?.focus({ preventScroll: true });
   shown = view;
-  if (view === 'world' && isWatchlist()) watch.open();
+  const daily = parseDailyRoute(location.hash);
+  if (view === 'world' && daily.open) watch.openDaily(daily.now);
+  else if (view === 'world' && isWatchlist()) watch.open();
 }
 
 /* ---------- Live news ---------- */
@@ -592,7 +596,7 @@ async function loadLive() {
   live.checkedAt = Date.now();
   if (route().name === 'story' && !$('#guide h1')) render();
   showLiveChange();
-  watch.updateLive(live.items, { mode: state.mode, liveLoaded: !live.error, sources: live.sources });
+  watch.updateLive(live.items, { mode: state.mode, liveLoaded: !live.error, sources: live.sources, allItems: live.all });
 }
 
 /** The reader's own refresh. Only this one shows that it is working. */

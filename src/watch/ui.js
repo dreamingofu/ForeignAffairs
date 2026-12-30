@@ -1,6 +1,19 @@
-// Interactive Watchlist UI controller. Imports src/watch/engine.js (provided by separate branch).
+// Interactive Watchlist UI controller. Imports engine.js and daily-view.js supplied by integration branches.
+import './daily.css';
+import './push.css';
+import { renderDaily } from './daily-view.js';
 import { advance, matches } from './engine.js';
 import { normalizePrefs, readPrefs, subscribePrefs, writePrefs } from './prefs.js';
+import {
+  checkPushAvailability,
+  isValidTime,
+  readPushConfig,
+  removePushDevice,
+  retryPendingPush,
+  savePushPreference,
+  subscribePushConfig,
+  syncPushIfActive,
+} from './push-client.js';
 import {
   MEMORY_KEY,
   TOAST_DURATION_MS,
@@ -24,9 +37,11 @@ import {
   renderAlertsSlot,
   renderCountryChips,
   renderCountryOptions,
+  renderDailySlot,
   renderDesktopControl,
   renderDialogShell,
   renderMatchesSlot,
+  renderPushControls,
   renderToastCard,
   watchHeaderButton,
 } from './views.js';
@@ -52,16 +67,75 @@ export function createWatch({
 }) {
   const validCountries = new Set(directory.map((c) => c.slug));
   let prefs = normalizePrefs(readPrefs(), validCountries);
+  let pushConfig = readPushConfig();
+  let pushAvailability = { available: false, reason: 'checking', publicKey: null, message: 'Checking background alert availability.' };
+  let pushStatus = null;
+  let pushBusy = false;
   let memory = readMemory();
   let mode = 'demo';
   let liveLoaded = false;
   let liveItems = [];
+  let dailyItems = [];
+  let dailyNow = null;
   let countryQuery = '';
   let activeTab = 'feed';
   let currentMatches = [];
   let dialog = null;
   let toastBox = null;
   const toastTimers = new Map();
+  const TABS = ['feed', 'daily', 'manage'];
+
+  function dailyMarkup() {
+    if (mode !== 'live' || activeTab !== 'daily') return null;
+    return renderDaily({
+      items: dailyItems,
+      prefs,
+      now: dailyNow ?? Date.now(),
+      loaded: liveLoaded,
+    });
+  }
+
+  function dialogProps() {
+    return {
+      prefs,
+      alerts: memory.alerts,
+      currentMatches,
+      directory,
+      query: countryQuery,
+      mode,
+      liveLoaded,
+      permission: desktopStatus(),
+      activeTab,
+      dailyMarkup: dailyMarkup(),
+      pushConfig,
+      pushAvailability,
+      pushStatus,
+      pushBusy,
+    };
+  }
+
+  async function refreshPushAvailability() {
+    const result = await checkPushAvailability();
+    pushAvailability = result;
+    updateSlot('push', renderPushControls({ pushConfig, pushAvailability, pushStatus, pushBusy, prefs }));
+  }
+
+  async function applyPushUpdate(nextConfig) {
+    if (pushBusy) return;
+    pushBusy = true;
+    pushStatus = { message: 'Saving background alert settings.', error: false };
+    updateSlot('push', renderPushControls({ pushConfig, pushAvailability, pushStatus, pushBusy, prefs }));
+    const res = await savePushPreference({
+      prefs,
+      nextConfig,
+      publicKey: pushAvailability.publicKey,
+    });
+    pushConfig = res.config;
+    pushBusy = false;
+    pushStatus = { message: res.message, error: !res.ok };
+    updateSlot('push', renderPushControls({ pushConfig, pushAvailability, pushStatus, pushBusy, prefs }));
+    onAnnounce(res.message);
+  }
 
   function ruleSignature(p) {
     return JSON.stringify([p.countries, p.subjects, p.level, p.paused]);
@@ -201,6 +275,8 @@ export function createWatch({
   }
 
   function maybeNotifyDesktop(alerts) {
+    // Do not duplicate open-tab desktop notifications while background breaking push is active.
+    if (readPushConfig().breaking) return;
     void dispatchDesktopBatch({
       alerts,
       getState: () => ({ mode, prefs }),
@@ -269,9 +345,9 @@ export function createWatch({
   }
 
   function selectTab(nextTab, focusTab = false) {
-    activeTab = nextTab === 'manage' ? 'manage' : 'feed';
+    activeTab = TABS.includes(nextTab) ? nextTab : 'feed';
     if (!dialog) return;
-    for (const key of ['feed', 'manage']) {
+    for (const key of TABS) {
       const btn = dialog.querySelector(`#watch-tab-${key}`);
       const panel = dialog.querySelector(`#watch-panel-${key}`);
       const on = key === activeTab;
@@ -282,6 +358,8 @@ export function createWatch({
       }
       if (panel) panel.hidden = !on;
     }
+    if (activeTab === 'daily') updateSlot('daily', renderDailySlot({ mode, dailyMarkup: dailyMarkup() }));
+    if (activeTab === 'manage' && pushAvailability.reason === 'checking') void refreshPushAvailability();
     const body = dialog.querySelector('.watch-drawer-body');
     if (body) body.scrollTop = 0;
   }
@@ -297,28 +375,22 @@ export function createWatch({
     if (full) {
       const body = dialog.querySelector('.watch-drawer-body');
       const scrollTop = body?.scrollTop ?? 0;
-      dialog.innerHTML = renderDialogShell({
-        prefs,
-        alerts: memory.alerts,
-        currentMatches,
-        directory,
-        query: countryQuery,
-        mode,
-        liveLoaded,
-        permission: desktopStatus(),
-        activeTab,
-      });
+      dialog.innerHTML = renderDialogShell(dialogProps());
       const nextBody = dialog.querySelector('.watch-drawer-body');
       if (nextBody) nextBody.scrollTop = scrollTop;
       return;
     }
     const alertsEl = dialog.querySelector('[data-watch-slot="alerts"]');
     const matchesEl = dialog.querySelector('[data-watch-slot="matches"]');
+    const dailyEl = dialog.querySelector('[data-watch-slot="daily"]');
     if (alertsEl && !alertsEl.contains(document.activeElement)) {
       alertsEl.innerHTML = renderAlertsSlot({ alerts: memory.alerts, mode });
     }
     if (matchesEl && !matchesEl.contains(document.activeElement)) {
       matchesEl.innerHTML = renderMatchesSlot({ currentMatches, prefs, mode, liveLoaded });
+    }
+    if (dailyEl && activeTab === 'daily' && !dailyEl.contains(document.activeElement)) {
+      dailyEl.innerHTML = renderDailySlot({ mode, dailyMarkup: dailyMarkup() });
     }
     updateHeadUnread();
     syncRuleControls();
@@ -328,7 +400,17 @@ export function createWatch({
   function persistPrefs(next) {
     const beforeSig = ruleSignature(prefs);
     prefs = normalizePrefs(writePrefs(next), validCountries);
-    if (ruleSignature(prefs) !== beforeSig) rebaselineEngine();
+    const rulesChanged = ruleSignature(prefs) !== beforeSig;
+    if (rulesChanged) {
+      rebaselineEngine();
+      void syncPushIfActive({ prefs }).then((res) => {
+        if (res && !res.skipped) {
+          pushConfig = readPushConfig();
+          pushStatus = res.ok ? null : { message: res.message, error: true };
+          updateSlot('push', renderPushControls({ pushConfig, pushAvailability, pushStatus, pushBusy, prefs }));
+        }
+      });
+    }
     recomputeMatches();
     syncBadge();
     syncRuleControls();
@@ -369,6 +451,23 @@ export function createWatch({
         onAnnounce(`Alert severity set to ${target.options[target.selectedIndex].text}`);
         return;
       }
+      if (target.matches('[data-watch-push-breaking]')) {
+        void applyPushUpdate({ breaking: target.checked, daily: pushConfig.daily, time: pushConfig.time, zone: pushConfig.zone });
+        return;
+      }
+      if (target.matches('[data-watch-push-daily]')) {
+        void applyPushUpdate({ breaking: pushConfig.breaking, daily: target.checked, time: pushConfig.time, zone: pushConfig.zone });
+        return;
+      }
+      if (target.matches('[data-watch-push-time]')) {
+        if (!isValidTime(target.value)) return;
+        if (pushConfig.breaking || pushConfig.daily) {
+          void applyPushUpdate({ breaking: pushConfig.breaking, daily: pushConfig.daily, time: target.value, zone: pushConfig.zone });
+        } else {
+          pushConfig = { ...pushConfig, time: target.value };
+        }
+        return;
+      }
       if (target.matches('[data-watch-desktop]')) {
         if (!target.checked) {
           persistPrefs({ ...prefs, desktop: false });
@@ -396,7 +495,10 @@ export function createWatch({
       if (!tab) return;
       if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
         event.preventDefault();
-        const next = event.key === 'Home' ? 'feed' : event.key === 'End' ? 'manage' : activeTab === 'feed' ? 'manage' : 'feed';
+        const at = TABS.indexOf(activeTab);
+        const next = event.key === 'Home' ? TABS[0]
+          : event.key === 'End' ? TABS.at(-1)
+            : TABS[(at + (event.key === 'ArrowRight' ? 1 : -1) + TABS.length) % TABS.length];
         selectTab(next, true);
       }
     });
@@ -484,6 +586,19 @@ export function createWatch({
         persistPrefs({ ...prefs, countries: [], subjects: [] });
         refreshOpenDialog({ full: true });
         onAnnounce('Watchlist rules cleared');
+      } else if (action === 'push-remove') {
+        void (async () => {
+          if (pushBusy) return;
+          pushBusy = true;
+          pushStatus = { message: 'Removing this device from background alerts.', error: false };
+          updateSlot('push', renderPushControls({ pushConfig, pushAvailability, pushStatus, pushBusy, prefs }));
+          const res = await removePushDevice();
+          pushConfig = res.config;
+          pushBusy = false;
+          pushStatus = { message: res.message, error: !res.ok };
+          updateSlot('push', renderPushControls({ pushConfig, pushAvailability, pushStatus, pushBusy, prefs }));
+          onAnnounce(res.message);
+        })();
       }
     });
 
@@ -493,12 +608,51 @@ export function createWatch({
   subscribePrefs((next) => {
     const beforeSig = ruleSignature(prefs);
     prefs = normalizePrefs(next, validCountries);
-    if (ruleSignature(prefs) !== beforeSig) rebaselineEngine();
+    if (ruleSignature(prefs) !== beforeSig) {
+      rebaselineEngine();
+      void syncPushIfActive({ prefs }).then((res) => {
+        if (res && !res.skipped) {
+          pushConfig = readPushConfig();
+          pushStatus = res.ok ? null : { message: res.message, error: true };
+          if (dialog?.open) updateSlot('push', renderPushControls({ pushConfig, pushAvailability, pushStatus, pushBusy, prefs }));
+        }
+      });
+    }
     recomputeMatches();
     syncBadge();
     refreshOpenDialog({ full: true });
     onKeepAliveChange();
   });
+
+  subscribePushConfig((nextConfig) => {
+    pushConfig = nextConfig;
+    if (nextConfig.pendingDelete) {
+      pushStatus = { message: 'Device removal is pending sync. We will retry when online.', error: true };
+    } else if (nextConfig.pendingSync) {
+      pushStatus = { message: 'Watchlist changes have not synced yet. We will retry when online.', error: true };
+    } else if (pushStatus?.error) {
+      pushStatus = null;
+    }
+    if (dialog?.open) {
+      updateSlot('push', renderPushControls({ pushConfig, pushAvailability, pushStatus, pushBusy, prefs }));
+    }
+  });
+
+  const runPendingPush = () => {
+    void retryPendingPush({ prefs }).then((res) => {
+      if (!res || res.skipped) return;
+      pushConfig = readPushConfig();
+      if (res.message || res.ok) {
+        pushStatus = { message: res.message, error: !res.ok };
+        if (res.ok && !res.message) pushStatus = null;
+        if (dialog?.open) updateSlot('push', renderPushControls({ pushConfig, pushAvailability, pushStatus, pushBusy, prefs }));
+      }
+    });
+  };
+  if (typeof globalThis.addEventListener === 'function') {
+    globalThis.addEventListener('online', runPendingPush);
+  }
+  runPendingPush();
 
   subscribeMemory((nextMemory) => {
     memory = nextMemory;
@@ -521,40 +675,50 @@ export function createWatch({
       refreshOpenDialog();
       onKeepAliveChange();
     },
-    open() {
+    open(tabOverride = null) {
       clearToasts();
       recomputeMatches();
-      activeTab = hasRules(prefs) ? 'feed' : 'manage';
+      if (tabOverride !== 'daily') dailyNow = null;
+      activeTab = TABS.includes(tabOverride) ? tabOverride : hasRules(prefs) ? 'feed' : 'manage';
+      pushConfig = readPushConfig();
+      if (pushConfig.pendingDelete) {
+        pushStatus = { message: 'Device removal is pending sync. We will retry when online.', error: true };
+      } else if (pushConfig.pendingSync && (pushConfig.breaking || pushConfig.daily)) {
+        pushStatus = { message: 'Watchlist changes have not synced yet. We will retry when online.', error: true };
+      }
       const el = ensureDialog();
-      el.innerHTML = renderDialogShell({
-        prefs,
-        alerts: memory.alerts,
-        currentMatches,
-        directory,
-        query: countryQuery,
-        mode,
-        liveLoaded,
-        permission: desktopStatus(),
-        activeTab,
-      });
+      el.innerHTML = renderDialogShell(dialogProps());
       if (!el.open) el.showModal();
       const body = el.querySelector('.watch-drawer-body');
       if (body) body.scrollTop = 0;
+      if (activeTab === 'manage' || pushAvailability.reason === 'checking') void refreshPushAvailability();
+    },
+    openDaily(nowTs = null) {
+      const now = Date.now();
+      const min = Date.UTC(2020, 0, 1);
+      dailyNow = Number.isSafeInteger(nowTs) && nowTs >= min && nowTs <= now + 24 * 3600e3
+        ? nowTs
+        : null;
+      this.open('daily');
     },
     close() {
       if (dialog?.open) dialog.close();
     },
-    updateLive(items, { mode: currentMode, liveLoaded: loaded, sources = [] } = {}) {
+    updateLive(items, { mode: currentMode, liveLoaded: loaded, sources = [], allItems = null } = {}) {
       mode = currentMode ?? mode;
       if (mode !== 'live' || !loaded || !Array.isArray(items)) {
         liveLoaded = Boolean(loaded && mode === 'live');
-        if (mode !== 'live') clearToasts();
+        if (mode !== 'live') {
+          dailyItems = [];
+          clearToasts();
+        }
         recomputeMatches();
         refreshOpenDialog();
         return;
       }
 
       liveItems = withStaleSources(items, sources);
+      dailyItems = withStaleSources(Array.isArray(allItems) ? allItems : items, sources);
       liveLoaded = true;
       if (!hasRules(prefs)) {
         currentMatches = [];
