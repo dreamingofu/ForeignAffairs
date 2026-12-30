@@ -1,6 +1,8 @@
 /* The Layers control of the world map, and the background it draws. */
-.layers-open, .layers-panel { position: absolute; z-index: 1010; right: 16px; border: 0; border-radius: 7px; background: #fff; box-shadow: 0 2px 7px #14375540; font: 400 14.5px/1.35 var(--ui); }
-.layers-open { top: 21px; display: flex; align-items: center; gap: 9px; height: 44px; padding: 0 16px 1px 13px; font-size: 17.5px; font-weight: 500; }
+.layers-bar { position: absolute; z-index: 1010; right: 16px; top: 21px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; max-width: calc(100% - 80px); }
+.layers-panel { position: absolute; z-index: 1010; right: 16px; }
+.layers-open, .layers-panel { border: 0; border-radius: 7px; background: #fff; box-shadow: 0 2px 7px #14375540; font: 400 14.5px/1.35 var(--ui); }
+.layers-open { display: flex; align-items: center; gap: 9px; height: 44px; padding: 0 16px 1px 13px; font-size: 17.5px; font-weight: 500; }
 .layers-open:hover, .layers-open[aria-expanded='true'] { background: #eaf2fa; }
 .layers-hidden { padding: 2px 7px; border-radius: 9px; background: var(--navy); color: #fff; font-size: 12.5px; }
 .layers-panel { top: 73px; display: flex; flex-direction: column; width: 336px; max-width: calc(100% - 90px); max-height: calc(100% - 172px); overflow: hidden; }
@@ -35,24 +37,49 @@
 .layers [data-detail] h3, .layers-detail h3 { font: 650 14.5px/1.3 var(--ui); color: var(--navy); }
 .layers [data-detail] a, .layers-detail a { color: #0b4eae; }
 
+/* Infrastructure panel */
+.layers-body > .fine:first-child { padding-top: 11px; }
+.layers-groups > li { padding: 5px 0; border-top: 1px solid var(--line); }
+.layers-groups label { font-weight: 600; }
+.layers [data-list] { padding-left: 30px; }
+.layers [data-list] ul { margin: 0 0 4px; }
+.layers [data-list] button { width: 100%; min-height: 30px; padding: 4px 8px; border: 0; border-radius: 5px; background: none; color: var(--ink); font-size: 14px; text-align: left; }
+.layers [data-list] button[aria-current='true'] { background: #dbe8f7; color: var(--navy); font-weight: 600; }
+.layers [data-list] button:hover { background: #eaf2fa; color: #0b4eae; }
+
 /* In popups. The selectors outweigh Leaflet’s own paragraph and link rules. */
-.leaflet-popup-content .layers-detail { max-height: 270px; overflow-y: auto; font: 400 13px/1.42 var(--ui); color: var(--ink); }
+.leaflet-popup-content .layers-detail { overflow-wrap: anywhere; font: 400 13px/1.42 var(--ui); color: var(--ink); }
 .leaflet-popup-content .layers-detail h3 { padding-right: 14px; font-size: 16px; }
 .leaflet-popup-content .layers-detail p { margin: 6px 0 0; }
 .leaflet-popup-content .layers-detail ul { margin: 2px 0 0; padding-left: 18px; }
 
+/* Below its mark, a popup points up. */
+.leaflet-popup.below .leaflet-popup-tip-container { top: -19px; margin-top: 0; transform: rotate(180deg); }
+
 .choke { display: grid; place-items: center; }
 .choke i { width: 13px; height: 13px; border: 2px solid #fff; background: #0b5563; box-shadow: 0 0 0 1px #0b5563; transform: rotate(45deg); }
 .choke span { position: absolute; top: 22px; padding: 0 5px 1px; border-radius: 4px; background: #0b5563; color: #fff; font: 550 11.5px/1.45 var(--ui); white-space: nowrap; }
-.choke:hover, .choke:focus-visible { z-index: 900 !important; }
+.choke:hover, .choke:focus-visible, .choke.chosen { z-index: 900 !important; }
 .choke:hover span, .choke:focus-visible span { background: var(--navy); }
 
+/* Places from infrastructure.js. Bases and pipelines are named closer in, because land has little room for names. */
+.choke.routes i { width: 12px; height: 12px; border: 3px solid #12406e; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1.5px #fff; transform: none; }
+.choke.pipelines i { width: 14px; height: 14px; border-radius: 50%; background: #55580c; box-shadow: 0 0 0 1px #55580c; transform: none; }
+.choke.bases i { width: 15px; height: 15px; border-width: 1.5px; background: linear-gradient(#fff, #fff) center / 7px 1.5px no-repeat, linear-gradient(#fff, #fff) center / 1.5px 7px no-repeat, #2c3340; box-shadow: 0 0 0 1px #2c3340; transform: none; }
+.choke.routes span { background: #12406e; }
+.choke.pipelines span { background: #55580c; }
+.choke.bases span { background: #2c3340; }
+.stage:not(.zoomed) .choke:is(.pipelines, .bases):not(:hover, :focus-visible, .chosen) span { display: none; }
+.choke.tucked:not(:hover, :focus-visible, .chosen) span { clip-path: inset(50%); }
+.choke.chosen i { box-shadow: 0 0 0 3px #ffd54d, 0 0 0 5px #102a4c; }
+
 /* Where the filters reach across the map, the control moves below them. */
-@media (max-width: 1080px) {
-  .layers-open { top: 76px; }
+@media (max-width: 1240px) {
+  .layers-bar { top: 76px; }
+  .world .notice { top: 132px; }
   .layers-panel { top: 128px; max-height: calc(100% - 222px); }
 }
 @media (max-width: 860px) {
-  .layers-open { top: 66px; right: 12px; }
+  .layers-bar { top: 66px; right: 12px; }
   .layers-panel { top: 118px; right: 12px; max-height: calc(100% - 200px); }
 }

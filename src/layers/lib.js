@@ -59,9 +59,15 @@ export function subjectsOf({ title, summary = '', topic }) {
   return known.get(key);
 }
 
-/** Dated background. `type` is a record type of the relationship map. Layers without one have their own data. */
+/**
+ * Dated background. `type` is a record type of the relationship map. Layers without one hold single places,
+ * where `one` names a place in its details and `caveat` says how exact its mark is.
+ */
 export const BACKGROUND = {
-  chokepoints: { label: 'Energy and trade chokepoints', color: '#0b5563' },
+  chokepoints: { label: 'Energy and trade chokepoints', color: '#0b5563', one: 'Chokepoint' },
+  routes: { label: 'Sea routes', color: '#12406e', dash: '1 8', one: 'Sea route', caveat: 'The line is schematic. Ships choose their own course.' },
+  pipelines: { label: 'Pipelines', color: '#55580c', pipe: true, one: 'Pipeline', caveat: 'The line is schematic, not a surveyed route.' },
+  bases: { label: 'Military bases', color: '#2c3340', one: 'Military base', caveat: 'The mark is approximate and stands for the nearest city or region.' },
   'war-records': { type: 'conflict', label: 'War and armed action', color: '#c4141a' },
   'diplomatic-records': { type: 'diplomatic', label: 'Diplomatic relations', color: '#0f4fb5' },
   'sanctions-records': { type: 'sanctions', label: 'Sanctions', color: '#8a4a00', dash: '7 6' },
@@ -69,6 +75,9 @@ export const BACKGROUND = {
   'money-records': { type: 'money', label: 'Money, aid and energy', color: '#a3246f' },
 };
 export const REVIEWED = '29 December 2026';
+/** The layers of the Infrastructure panel. Those after the first come from infrastructure.js. */
+export const INFRASTRUCTURE = ['chokepoints', 'routes', 'pipelines', 'bases'];
+export const INFRASTRUCTURE_REVIEWED = '30 December 2026';
 
 /* ---------- State ---------- */
 
@@ -86,6 +95,76 @@ export function setLayer(state, id, on) {
   if (on) next.add(id);
   else next.delete(id);
   return { ...state, [part]: next };
+}
+
+export function setInfrastructure(state, on) {
+  const background = new Set(state.background);
+  for (const id of INFRASTRUCTURE) background[on ? 'add' : 'delete'](id);
+  return { ...state, background };
+}
+
+/** What the first visit to Infrastructure shows. A layer the reader has already picked stays the only one. */
+export const enterInfrastructure = (state) => (INFRASTRUCTURE.some((id) => state.background.has(id)) ? state : setInfrastructure(state, true));
+
+/* ---------- Room for details ---------- */
+
+/**
+ * The part of the map that no control covers, as distances from its four sides and a size. The controls are
+ * lists of screen rectangles, and `edge` is the width that an open panel covers on the right.
+ */
+export function freeRoom(stage, { top, left, bottom }, edge) {
+  const GAP = 10;
+  const far = (rects, reach) => Math.max(0, ...rects.filter((r) => r.bottom > r.top).map(reach)) + GAP;
+  const room = {
+    top: far(top, (r) => r.bottom - stage.top),
+    left: far(left, (r) => r.right - stage.left),
+    bottom: far(bottom, (r) => stage.bottom - r.top),
+    right: edge + GAP,
+  };
+  return { ...room, width: stage.right - stage.left - room.left - room.right, height: stage.bottom - stage.top - room.top - room.bottom };
+}
+
+/** How large the text of a popup may be. The frame and the tip around it take 46 by 48 pixels. */
+export const detailLimits = ({ width, height }, maxWidth) => ({
+  maxWidth: Math.min(maxWidth, Math.max(120, width - 46)),
+  maxHeight: Math.min(270, Math.max(60, height - 48)),
+});
+
+/**
+ * On which side of its mark a popup opens, and how tall it may be there. The map stops at its edges, so a mark
+ * can only come so far down the screen (`lowest`) or up (`highest`). `top` and `bottom` are the ends of the free
+ * room. Above is the usual side. The tip takes 13 pixels above a mark, and 16 below it to clear the mark itself.
+ */
+export function detailSide({ height, lowest, highest, top, bottom }) {
+  const above = Math.min(lowest, bottom) - 13 - top;
+  const under = bottom - 16 - Math.max(highest, top);
+  const below = height > above && under > above;
+  return { below, height: Math.min(height, Math.max(88, below ? under : above)) };
+}
+
+/* ---------- Drawing ---------- */
+
+/** A line that leaves the map on one side is drawn again where it comes back on the other. */
+export function repeats(line) {
+  const lngs = line.map(([, lng]) => lng);
+  return Math.min(...lngs) < -180 ? [0, 360] : Math.max(...lngs) > 180 ? [0, -360] : [0];
+}
+
+/**
+ * Which names to tuck away because they would cover a mark or a name before them. `mark` is the index of the
+ * mark that a name belongs to. A `fixed` name always stays, and a name without a size is not on show.
+ */
+export function tuckedNames(names, marks) {
+  const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  const placed = [];
+  const tucked = new Set();
+  names.forEach(({ rect, mark, fixed }, i) => {
+    if (rect.right <= rect.left) return;
+    const covers = placed.some((r) => meet(rect, r)) || marks.some((r, m) => m !== mark && meet(rect, r));
+    if (covers && !fixed) tucked.add(i);
+    else placed.push(rect);
+  });
+  return tucked;
 }
 
 /* ---------- Stories ---------- */

@@ -6,7 +6,7 @@ import { demoEvents } from '../src/data/demo.js';
 import { filterEvents } from '../src/lib/events.js';
 import { TYPES } from '../src/relationships/lib.js';
 import { chokepoints, storiesNaming } from '../src/layers/chokepoints.js';
-import { BACKGROUND, SUBJECTS, countSubjects, createState, hiddenStories, isDefault, resetState, setAll, setLayer, storiesOn, subjectsOf } from '../src/layers/lib.js';
+import { BACKGROUND, INFRASTRUCTURE, SUBJECTS, countSubjects, createState, hiddenStories, isDefault, resetState, setAll, setLayer, storiesOn, subjectsOf } from '../src/layers/lib.js';
 import { isCurrent, tiesFor } from '../src/layers/ties.js';
 import { chokepointDetail, openLabel, panel, rowDetail, storyCount, tieDetail } from '../src/layers/views.js';
 
@@ -235,6 +235,7 @@ test('the panel keeps stories and fixed background apart and says which is not l
   assert.match(background, /do not follow the timeline/);
   assert.match(background, /not live/);
   assert.match(background, /29 December 2026/);
+  assert.match(String(panel(createState())), /data-layers="infrastructure"/, 'a way to the list of places');
 });
 
 test('the closed button says how many stories are hidden', () => {
@@ -270,6 +271,7 @@ test('the details of a chokepoint name the period, the source and that the figur
 
 test('everything drawn on the map is also listed in the panel', () => {
   for (const id of everything.background) {
+    if (INFRASTRUCTURE.includes(id) && id !== 'chokepoints') continue; // Listed in the Infrastructure panel. See infrastructure-ui.test.js.
     const items = BACKGROUND[id].type ? tiesFor(BACKGROUND[id].type, directory) : chokepoints;
     const list = String(rowDetail(id, items));
     assert.equal(list.match(/<li>/g).length, items.length, id);

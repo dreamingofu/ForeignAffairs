@@ -36,7 +36,7 @@ const lines = (text) => esc(text).replace(/\n/g, '<br>');
 export function createMap(stage, { onOpen, onTilesFailed }) {
   const map = L.map(stage.querySelector('#map'), {
     zoomControl: false, attributionControl: false, zoomSnap: 0, zoomDelta: 0.8, wheelPxPerZoomLevel: 90,
-    maxZoom: 16, maxBounds: [[-85.05, -260], [85.05, 280]], maxBoundsViscosity: 1,
+    maxZoom: 16, maxBounds: [[-85.05, -300], [85.05, 280]], maxBoundsViscosity: 1,
   }).setView([17, 12], 2);
   L.control.attribution({ position: 'bottomright', prefix: '<a href="https://leafletjs.com">Leaflet</a>' }).addTo(map);
 
@@ -73,7 +73,7 @@ export function createMap(stage, { onOpen, onTilesFailed }) {
   const worldLayer = L.layerGroup();
   const guideLayer = L.layerGroup();
   const pins = new Map();
-  const layers = createLayers(stage, { onChange: () => drawPins() });
+  const layers = createLayers(stage, { map, onChange: () => drawPins(), onWorld: () => worldView(true) });
   worldLayer.addLayer(layers.group);
   let featuredStory = null;
   let regionImage = null;
@@ -230,7 +230,7 @@ export function createMap(stage, { onOpen, onTilesFailed }) {
       const list = document.createElement('div');
       list.className = 'cluster';
       list.innerHTML = html`<strong>${lead.place.name}</strong>${group.map((e) => html`<a href="#/story/${e.id}">${e.title}</a>`)}`;
-      return pressable(bindDetail(marker, () => list, layers.edge), name);
+      return pressable(bindDetail(marker, () => list, layers.room), name);
     }
     marker.bindTooltip(esc(lead.title), { direction: 'top', offset: [0, -12], className: 'tip' });
     marker.on('click', () => onOpen(lead.id));
