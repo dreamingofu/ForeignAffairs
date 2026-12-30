@@ -12,6 +12,7 @@ const EDITION_TABLES = `
   CREATE TABLE IF NOT EXISTS edition_changes (
     date TEXT NOT NULL, version INTEGER NOT NULL, report TEXT NOT NULL, seen_at INTEGER NOT NULL, change TEXT NOT NULL, PRIMARY KEY (date, version, report)
   );
+  CREATE TABLE IF NOT EXISTS edition_ids (date TEXT NOT NULL, report TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (date, report, id));
   CREATE TRIGGER IF NOT EXISTS editions_fixed BEFORE UPDATE ON editions BEGIN SELECT RAISE(ABORT, 'A saved edition never changes'); END`;
 /** The first of the completed UTC dates that are still kept. */
 const oldestDate = (now) => dateOf((Math.floor(now / DAY) - DAYS) * DAY);
@@ -64,7 +65,8 @@ export function createArchive({ path = process.env.MERIDIAN_ARCHIVE || defaultPa
   }
 
   const attemptEditions = (step) => attempt(step, 'store of saved briefings');
-  const hasEditions = (database) => database.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'editions'").get() !== undefined;
+  const hasTable = (database, name) => database.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?").get(name) !== undefined;
+  const hasEditions = (database) => hasTable(database, 'editions');
 
   return {
     /** Stores `sightings` of `{ item, firstSeen, lastSeen }` and removes what was last seen over seven days ago. Returns whether it worked. */
@@ -125,16 +127,33 @@ export function createArchive({ path = process.env.MERIDIAN_ARCHIVE || defaultPa
       }).ok;
     },
 
+    /** Notes under which ids a feed now lists the page of a saved report. Only the latest `limit` of a report are kept. */
+    addReportIds(date, reissues, limit) {
+      return attemptEditions((database) => {
+        database.exec(EDITION_TABLES); // Archives from before this table get it here.
+        database.exec('BEGIN IMMEDIATE');
+        const add = database.prepare('INSERT OR REPLACE INTO edition_ids (date, report, id) VALUES (?, ?, ?)'); // A replaced row counts as the latest.
+        const trim = database.prepare(`DELETE FROM edition_ids WHERE date = ? AND report = ? AND rowid NOT IN (
+          SELECT rowid FROM edition_ids WHERE date = ? AND report = ? ORDER BY rowid DESC LIMIT ?)`);
+        for (const { report, ids } of reissues) {
+          for (const id of ids) add.run(date, report, id);
+          trim.run(date, report, date, report, limit);
+        }
+        database.exec('COMMIT');
+      }).ok;
+    },
+
     /** The rows of the last seven completed dates, newest first, as they are stored. `server/editions.js` reads them. */
     editionRows(now) {
       const { ok, value } = attemptEditions((database) => (!hasEditions(database) ? null : {
         editions: database.prepare('SELECT date, edition FROM editions WHERE date >= ? ORDER BY date DESC').all(oldestDate(now)),
         changes: database.prepare('SELECT date, version, seen_at AS seenAt, change FROM edition_changes WHERE date >= ? ORDER BY version, seen_at').all(oldestDate(now)),
+        ids: hasTable(database, 'edition_ids') ? database.prepare('SELECT date, report, id FROM edition_ids WHERE date >= ?').all(oldestDate(now)) : [],
       }));
-      return { ok, editions: value?.editions ?? [], changes: value?.changes ?? [] };
+      return { ok, editions: value?.editions ?? [], changes: value?.changes ?? [], ids: value?.ids ?? [] };
     },
 
-    /** A text that differs whenever the rows would, or null when there are none. */
+    /** A text that differs whenever the editions or their versions would, or null when there are none. */
     editionsMark(now) {
       const { ok, value } = attemptEditions((database) => {
         if (!hasEditions(database)) return null;
@@ -149,7 +168,7 @@ export function createArchive({ path = process.env.MERIDIAN_ARCHIVE || defaultPa
     pruneEditions(now) {
       return attemptEditions((database) => {
         if (!hasEditions(database)) return;
-        for (const table of ['edition_changes', 'editions']) database.prepare(`DELETE FROM ${table} WHERE date < ?`).run(oldestDate(now));
+        for (const table of ['edition_ids', 'edition_changes', 'editions'].filter((name) => hasTable(database, name))) database.prepare(`DELETE FROM ${table} WHERE date < ?`).run(oldestDate(now));
       }).ok;
     },
 

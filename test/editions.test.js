@@ -240,6 +240,71 @@ test('a report that moves to another address is a new version, and later changes
   ]);
 });
 
+/** An edition of 28 December whose only report has since been reissued under a new id, with the same page and headline. */
+async function reissued(t) {
+  const w = await world(t, '2026-12-28T09:00:00');
+  w.entries.push(strike(undefined, { slug: 'depot', guid: 'first' }));
+  await w.until('2026-12-29T00:20:00');
+  w.original = w.sql('SELECT * FROM editions');
+  w.entries = [strike(undefined, { slug: 'depot', guid: 'second' })];
+  await w.until('2026-12-29T00:40:00');
+  assert.deepEqual(w.edition('2026-12-28').versions, [], 'a reissue alone is no version');
+  return w;
+}
+
+test('a reissue without a new headline is still followed when it moves after a restart', async (t) => {
+  const w = await reissued(t);
+  w.stop();
+  await w.start();
+  w.entries = [entry('Yemen depot hit, cause unclear', '2026-12-28T10:00:00', { slug: 'moved', guid: 'second' })];
+  await w.until('2026-12-29T01:30:00');
+  const { stories, versions } = w.edition('2026-12-28');
+  assert.deepEqual(versions.map((v) => [v.version, v.changes.map((c) => [c.report, c.from, c.to.title, c.to.link])]), [[2, [[
+    stories[0].id, { title: 'Airstrikes hit military depot in Yemen', link: `${HOSTS.bbc}depot` }, 'Yemen depot hit, cause unclear', `${HOSTS.bbc}moved`,
+  ]]]]);
+  assert.deepEqual(w.sql('SELECT * FROM editions'), w.original, 'the original is untouched');
+  assert.doesNotMatch(JSON.stringify(w.service.editions()), /"ids"/, 'the answer has the same fields as before');
+});
+
+test('neither the same headline nor the same id at another source links a report', async (t) => {
+  const w = await reissued(t);
+  w.entries = [strike(undefined, { slug: 'other-page', guid: 'unknown' }), entry('Another story', '2026-12-28T10:00:00', { source: 'dw', slug: 'depot', guid: 'second' })];
+  await w.until('2026-12-29T01:30:00');
+  assert.deepEqual(w.edition('2026-12-28').versions, []);
+  const known = w.sql('SELECT report, id FROM edition_ids');
+  assert.deepEqual(known.map((r) => r.report), [w.edition('2026-12-28').stories[0].id], 'only the reissue was noted');
+});
+
+test('an archive with editions from before reissues were noted keeps working', async (t) => {
+  const w = await world(t, '2026-12-28T09:00:00');
+  w.entries.push(strike(undefined, { slug: 'depot', guid: 'first' }));
+  await w.until('2026-12-29T00:20:00');
+  w.stop();
+  w.sql('DROP TABLE IF EXISTS edition_ids');
+  await w.start();
+  assert.deepEqual([w.service.editions().error, w.list().length], [false, 1]);
+  w.entries = [strike(undefined, { slug: 'depot', guid: 'second' })];
+  await w.until('2026-12-29T00:40:00');
+  w.entries = [strike(undefined, { slug: 'moved', guid: 'second' })];
+  await w.until('2026-12-29T01:00:00');
+  assert.deepEqual(w.edition('2026-12-28').versions.map((v) => v.changes[0].to.link), [`${HOSTS.bbc}moved`]);
+});
+
+test('only the latest ids of a report are kept, and a steady feed writes none again', async (t) => {
+  const w = await reissued(t);
+  for (let i = 0; i < 25; i += 1) {
+    w.entries = [strike(undefined, { slug: 'depot', guid: `again-${i}` })];
+    await w.until(new Date(Date.now() + 6 * MINUTE).toISOString().slice(0, -1));
+  }
+  const before = w.sql('SELECT rowid, * FROM edition_ids');
+  assert.equal(before.length, 20);
+  await w.until(new Date(Date.now() + 30 * MINUTE).toISOString().slice(0, -1));
+  assert.deepEqual(w.sql('SELECT rowid, * FROM edition_ids'), before);
+  w.entries = [strike(undefined, { slug: 'moved', guid: 'again-24' })];
+  await w.until(new Date(Date.now() + 12 * MINUTE).toISOString().slice(0, -1));
+  assert.equal(w.edition('2026-12-28').versions.length, 1);
+});
+
 test('a report that only leaves the feed is neither changed nor withdrawn', async (t) => {
   const w = await world(t, '2026-12-28T09:00:00');
   w.entries.push(strike());
@@ -304,6 +369,9 @@ test('seven completed dates are kept, and older ones are deleted with their vers
   const w = await world(t, '2026-12-20T09:00:00');
   w.entries.push(strike('2026-12-20T10:00:00', { slug: 'depot' }));
   await w.until('2026-12-21T00:20:00');
+  w.entries = [strike('2026-12-20T10:00:00', { slug: 'depot', guid: 'reissue' })];
+  await w.until('2026-12-21T00:40:00');
+  assert.equal(w.sql('SELECT * FROM edition_ids').length, 1);
   w.entries = [entry('Another headline', '2026-12-20T10:00:00', { slug: 'depot' })];
   for (let day = 21; day <= 27; day += 1) {
     await w.pass(`2026-12-${day}T23:50:00`);
@@ -314,6 +382,7 @@ test('seven completed dates are kept, and older ones are deleted with their vers
   assert.deepEqual(w.list().map((e) => e.date), dates);
   assert.deepEqual(w.sql('SELECT date FROM editions ORDER BY date DESC').map((r) => r.date), dates);
   assert.deepEqual(w.sql('SELECT * FROM edition_changes'), []);
+  assert.deepEqual(w.sql('SELECT * FROM edition_ids'), []);
 });
 
 /* ---------- Failures ---------- */
@@ -355,7 +424,7 @@ test('while the archive cannot be written or read, editions add no further attem
   const calls = [];
   const failing = { record: () => false, read: () => ({ ok: false, items: [], since: null }), firstSightings: () => ({ ok: false, rows: [] }), close() {} };
   // On a locked file every attempt blocks the whole server for a quarter of a second.
-  for (const name of ['saveEdition', 'addVersion', 'editionRows', 'editionsMark', 'pruneEditions']) failing[name] = () => { calls.push(name); return { ok: false }; };
+  for (const name of ['saveEdition', 'addVersion', 'addReportIds', 'editionRows', 'editionsMark', 'pruneEditions']) failing[name] = () => { calls.push(name); return { ok: false }; };
   const service = news.createNewsService({ archive: failing, fetch: async () => new Response('<rss><channel><title>x</title></channel></rss>') });
   t.after(() => service.stop());
   service.start();

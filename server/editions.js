@@ -7,6 +7,7 @@ import { FORMAT, isEdition, isStory, isVersion } from '../src/lib/editions.js';
 const GRACE = 15 * 60e3; // How long after midnight a source may take before the edition is saved without it.
 const LIMIT = 3600e3; // Anything saved later would no longer show how the date ended.
 const MAX_VERSIONS = 50; // Some publishers test headlines against each other, without an end.
+const MAX_IDS = 20; // Kept per report, because some publishers reissue a page with every update.
 
 /* ---------- Capture ---------- */
 
@@ -31,20 +32,41 @@ function capture(body, date, now) {
 
 /* ---------- Later changes ---------- */
 
-/** Reports whose headline or address in a feed differs from what was last noted. Why it differs is not known. */
-function findChanges({ stories, versions }, items) {
-  const latest = new Map(stories.flatMap((story) => story.coverage).map((r) => [r.id, { source: r.source, title: r.title, link: r.link, ids: [r.id] }]));
+/** What was last noted of each report in an edition, and all ids it is known to have had. `reissues` are the stored rows of all editions. */
+function lastNoted({ date, stories, versions }, reissues) {
+  const latest = new Map(stories.flatMap((story) => story.coverage).map((r) => [r.id, { report: r.id, source: r.source, title: r.title, link: r.link, ids: new Set([r.id]) }]));
+  for (const { report, id } of reissues.filter((row) => row.date === date)) latest.get(report)?.ids.add(id);
   for (const { report, to } of versions.flatMap((v) => v.changes)) {
     const known = latest.get(report);
-    if (known) Object.assign(known, { title: to.title, link: to.link, ids: [...known.ids, to.id] });
+    if (!known) continue;
+    Object.assign(known, { title: to.title, link: to.link });
+    known.ids.add(to.id);
   }
-  return [...latest].flatMap(([report, { source, title, link, ids }]) => {
-    const own = items.filter((item) => item.source === source);
-    const page = canonicalLink(link);
-    const same = own.filter((item) => canonicalLink(item.link) === page); // A reissue has a new id and the same page.
-    const found = same.length ? same.find((item) => item.title === title) ?? same[0] : own.find((item) => ids.includes(item.id));
+  return [...latest.values()];
+}
+
+/** The items on the page of a report. A reissue has a new id and the same page. */
+function onPage({ source, link }, items) {
+  const page = canonicalLink(link);
+  return items.filter((item) => item.source === source && canonicalLink(item.link) === page);
+}
+
+/** Reports whose headline or address in a feed differs from what was last noted. Why it differs is not known. */
+function findChanges(noted, items) {
+  return noted.flatMap((known) => {
+    const { report, source, title, link, ids } = known;
+    const same = onPage(known, items);
+    const found = same.length ? same.find((item) => item.title === title) ?? same[0] : items.find((item) => item.source === source && ids.has(item.id));
     if (!found || (same.length && found.title === title)) return [];
     return [{ report, source, from: { title, link }, to: { id: found.id, title: found.title, link: found.link } }];
+  });
+}
+
+/** Reports whose page a feed lists under an id that is not known yet. Without it, a later move of the page could not be followed. */
+function findReissues(noted, items) {
+  return noted.flatMap((known) => {
+    const ids = onPage(known, items).slice(0, MAX_IDS).map((item) => item.id).filter((id) => id !== known.report);
+    return ids.some((id) => !known.ids.has(id)) ? [{ report: known.report, ids }] : [];
   });
 }
 
@@ -67,11 +89,11 @@ function parseEdition({ date, edition }, changes) {
 
 /** Every edition that can be read. One that cannot leaves the others alone, and `ok` is then false. */
 function readEditions(archive, now) {
-  const { ok, editions, changes } = archive.editionRows(now);
+  const { ok, editions, changes, ids } = archive.editionRows(now);
   const rows = editions.flatMap((row) => {
     try { return [parseEdition(row, changes)]; } catch { return []; }
   });
-  return { ok: ok && rows.length === editions.length, rows };
+  return { ok: ok && rows.length === editions.length, rows, ids };
 }
 
 /** Leaves out the wording of reports that may not be shown any more. `isGone` knows what a source has taken back. */
@@ -130,10 +152,15 @@ export function createEditions(archive) {
   }
 
   function note(items, now) {
-    for (const edition of readEditions(archive, now).rows) {
+    const { rows, ids } = readEditions(archive, now);
+    for (const edition of rows) {
       const version = (edition.versions.at(-1)?.version ?? 1) + 1; // The original is the first.
-      const changes = version > MAX_VERSIONS ? [] : findChanges(edition, items);
+      if (version > MAX_VERSIONS) continue;
+      const noted = lastNoted(edition, ids);
+      const changes = findChanges(noted, items);
+      const reissues = findReissues(noted, items);
       if (changes.length) archive.addVersion(edition.date, version, now, changes);
+      if (reissues.length) archive.addReportIds(edition.date, reissues, MAX_IDS); // No version, because nothing that a reader sees has changed.
     }
   }
 
