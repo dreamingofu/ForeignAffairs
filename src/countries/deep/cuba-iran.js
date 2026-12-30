@@ -4,6 +4,8 @@ export default {
   key: 'cuba/iran',
   slugs: ['cuba', 'iran'],
   reviewed: REVIEWED,
+  teaser: 'Politics, vaccines, credit and security, year by year',
+  moneyNote: 'A credit line is permission to borrow. It is not a payment, and the sums below should not be added together.',
   summary: 'Cuba and Iran restored relations in 1979 and have since signed agreements on trade, credit, health and science. Both governments oppose US sanctions. Iran announced a credit ceiling of €500 million. An Iranian official put actual use of the first €200 million at about €80 million.',
   summarySources: [S.mediation, S.voa2023, S.trend2009, S.tribune],
   points: [

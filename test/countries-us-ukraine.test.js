@@ -14,8 +14,8 @@ const entries = (slug) => [...deepProfiles[slug].timeline, ...deepProfiles[slug]
 const wording = (e) => `${e.title} ${e.text}`;
 
 test('the earlier researched profiles and their shared history are still registered', () => {
-  assert.deepEqual(Object.keys(deepProfiles).sort(), ['cuba', 'iran', 'ukraine', 'united-states']);
-  assert.deepEqual(Object.keys(pairs), ['cuba/iran']);
+  for (const slug of ['cuba', 'iran', 'ukraine', 'united-states']) assert.equal(deepProfiles[slug]?.slug, slug);
+  assert.equal(pairs['cuba/iran']?.key, 'cuba/iran');
   for (const slug of added) assert.deepEqual(pairFor(slug), []);
 });
 

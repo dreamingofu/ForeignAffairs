@@ -4,7 +4,7 @@ import { icons } from '../icons.js';
 import { html, raw } from '../lib/html.js';
 import { deepProfiles, pairs } from './deep/index.js';
 import { EVIDENCE } from './evidence.js';
-import { mentionedCountries } from './lib.js';
+import { entriesNaming, mentionedCountries } from './lib.js';
 import { fold } from './match.js';
 
 const outside = raw('target="_blank" rel="noopener noreferrer"');
@@ -91,7 +91,7 @@ export function directoryList(directory, state) {
     <section class="featured" aria-labelledby="featured" style="grid-template-columns: repeat(auto-fit, minmax(min(100%, max(210px, 100% / ${researched.length + Object.keys(pairs).length} - 1px)), 1fr))">
       <h2 id="featured">Researched in depth</h2>
       ${researched.map((d) => html`<a href="#/${d.slug}"><strong>${d.name}</strong><span>${firstSentence(d.summary)}</span></a>`)}
-      ${Object.values(pairs).map((p) => html`<a class="tie" href="#/${p.key}"><strong>${p.slugs.map((slug) => place(slug).name).join(' and ')}</strong><span>Their shared history, year by year</span></a>`)}
+      ${Object.values(pairs).map((p) => html`<a class="tie" href="#/${p.key}"><strong>${p.slugs.map((slug) => place(slug).name).join(' and ')}</strong><span>${p.teaser}</span></a>`)}
     </section>
     <a class="tie-banner" href="relationships.html"><strong>Relationship map</strong><span>Dated ties, trade partners and shared organisations for every country</span></a>
     <p class="coverage">Coverage is uneven. ${new Intl.ListFormat('en-GB').format(researched.map((d) => d.name))} were researched from many sources. The other ${directory.length - researched.length} pages reuse the archived CIA World Factbook, a US government reference that closed on 4 February 2026.</p>
@@ -134,7 +134,7 @@ export function pairView(pair, here, there) {
     <dl class="points">${pair.points.map(([name, text]) => html`<div><dt>${name}</dt><dd>${text}</dd></div>`)}</dl>
 
     <h2 class="section" id="money" tabindex="-1">Financial commitments and reported payments</h2>
-    <p class="lead">A credit line is permission to borrow. It is not a payment, and the sums below should not be added together.</p>
+    <p class="lead">${pair.moneyNote}</p>
     <div class="ledger" role="table" aria-label="Financial commitments and reported payments">
       <div role="row" class="head"><span role="columnheader">Deal</span><span role="columnheader">Announced</span><span role="columnheader">Reported used or delivered</span><span role="columnheader">Still unclear</span></div>
       ${pair.ledger.map((r) => html`<div role="row"><span role="rowheader"><a href="${base}/${r.entry}">${r.what}</a> <small>${r.years}</small></span>
@@ -216,6 +216,10 @@ export { historyBlock };
 const deepItem = (e, base) => html`<article class="item"><h3>${e.title}${e.date && html` <small>${e.date}</small>`}</h3>
   ${evidenceLine(e, base)}<p>${e.text}</p>${sides(e)}${e.link && html`<p><a href="${e.link}">See it in the shared history</a></p>`}${sourceList(e.sources)}</article>`;
 
+const datedEntries = (place, found, base) => html`<p class="fine">Entries from Meridian’s researched pages that name ${place.name}. This is not a full history of ${place.name}, and a mention is not a judgement about it.</p>
+  <ol class="events">${found.map(({ entry, title, date, href, from }) => html`<li><p class="when">${date}</p><div><h3>${title}</h3>
+    ${evidenceLine(entry, base)}<p>${entry.text}</p>${sides(entry)}<p><a href="${href}">Read it under ${from}</a></p>${sourceList(entry.sources)}</div></li>`)}</ol>`;
+
 export function countryView(place, { profile, failed, deep, shared, directory }) {
   const base = `#/${place.slug}`;
   const researched = Object.fromEntries((deep?.sections ?? []).map((s) => [s.id, s]));
@@ -229,6 +233,8 @@ export function countryView(place, { profile, failed, deep, shared, directory })
     const note = html`<p class="stamp">Archived text: ${ARCHIVE_NOTE}</p>`;
     return { id, title: researched[id]?.title ?? TITLES[id], body: html`${items}${old && (deep ? html`<details class="archive"><summary>Archived Factbook text</summary>${note}${old}</details>` : html`${note}${old}`)}` };
   }).filter(Boolean);
+  const found = deep ? [] : entriesNaming(place.slug, { directory, deepProfiles, pairs });
+  if (found.length) sections.splice(sections[0]?.id === 'history' ? 1 : 0, 0, { id: 'dated', title: `Dated events that name ${place.name}`, body: datedEntries(place, found, base) });
   const ready = profile || deep;
 
   return html`
@@ -240,7 +246,7 @@ export function countryView(place, { profile, failed, deep, shared, directory })
     <p class="links"><a class="primary" href="relationships.html?country=${place.slug}">See ${place.name} on the relationship map</a></p>
     ${shared.map((pair) => {
       const other = directory.find((c) => c.slug === pair.slugs.find((s) => s !== place.slug));
-      return html`<a class="tie-banner" href="${base}/${other.slug}"><strong>${place.name} and ${other.name}: their shared history</strong><span>Politics, vaccines, credit and security, year by year</span></a>`;
+      return html`<a class="tie-banner" href="${base}/${other.slug}"><strong>${place.name} and ${other.name}: their shared history</strong><span>${pair.teaser}</span></a>`;
     })}
     </div>${locator([place])}</div>
     ${failed ? loadProblem : !profile && html`<p class="source">Loading the archived country history…</p>`}
@@ -253,7 +259,7 @@ export function countryView(place, { profile, failed, deep, shared, directory })
         <nav class="contents" aria-label="On this page">${sections.map((s) => html`<a href="${base}/${s.id}">${s.title}</a>`)}<a href="${base}/sources">Sources and gaps</a></nav>
         ${sections.map((s) => html`<section aria-labelledby="${s.id}"><h2 class="section" id="${s.id}" tabindex="-1">${s.title}</h2>${s.body}</section>`)}
         ${profile?.history && html`<section class="block" id="more-history">${historyBlock(profile.history)}</section>`}
-        ${deep && legend}
+        ${(deep || found.length > 0) && legend}
         <section aria-labelledby="sources"><h2 class="section" id="sources" tabindex="-1">Sources and gaps</h2>
           ${deep && html`<p>${deep.coverage} Sources reviewed ${longDate(deep.reviewed)}.</p>`}
           ${profile && html`<p>${deep ? 'The archived text comes' : 'This page comes'} from one source, the CIA World Factbook. It is a US government view, written in summary form, and nothing in it is newer than early 2026. It is quoted as published, so family names appear in capitals.</p>
