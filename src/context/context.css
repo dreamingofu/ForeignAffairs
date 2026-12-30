@@ -1,0 +1,37 @@
+/* Live guide: reasons, consequences and country background. */
+.context .label-heading { margin: 22px 0 4px; }
+.context .label-heading:first-child { margin-top: 14px; }
+.context { margin-top: 20px; padding-top: 1px; border-top: 1px solid #8e958a; }
+.context a, .why-point a { color: #1c4b2b; }
+.context p { margin-top: 6px; }
+article.guide .context .fine, article.guide .why-point .fine, article.guide .severity-why .fine { margin-top: 4px; }
+
+.severity-why { margin-top: 14px; padding: 8px 12px; border-radius: 6px; background: #efe9da; font: 400 15px/1.45 var(--ui); }
+.severity-why summary { padding: 2px 0; }
+.severity-why .dot { margin: 0 8px -2px 4px; }
+.severity-why ul { margin: 6px 0 0; padding-left: 20px; }
+
+.why-point { margin-top: 6px; }
+.why-point + .why-point { margin-top: 12px; padding-top: 12px; border-top: 1px solid #dcd7ca; }
+.why-point p + p { margin-top: 6px; }
+
+.actors, .past, .ties, .basis { margin: 6px 0 0; padding: 0; list-style: none; }
+.actors li { display: grid; grid-template-columns: 1fr auto; column-gap: 14px; align-items: baseline; padding: 7px 0; border-top: 1px solid #dcd7ca; }
+.actors li:first-child { border-top: 0; }
+.actors li > a:first-child { font-weight: 600; }
+.actors .fine { grid-row: 2; }
+.map-link { font: 400 14px/1.4 var(--ui); }
+.past li { padding: 12px 0; border-top: 1px solid #dcd7ca; }
+.past .when { color: var(--rust); font: 600 14px/1.4 var(--ui); }
+.past h3 { margin: 0; font: 620 20px/1.25 var(--display); }
+.past dl { margin: 6px 0 0; }
+.past dl div { margin-top: 6px; }
+.past dt { font: 600 14px/1.4 var(--ui); }
+.ties li, .basis li { padding: 5px 0; }
+.context blockquote { margin: 12px 0 0; padding: 0 0 0 14px; border-left: 2px solid #a9ad9f; }
+article.guide .context blockquote + .fine { margin-top: 14px; }
+.context .link { padding: 2px 4px; border: 0; background: none; color: #1c4b2b; font: inherit; text-decoration: underline; }
+
+/* Archived headlines in the updates list. */
+.archived .tag { padding: 2px 7px; margin-right: 4px; background: #e8e6de; color: #45505e; }
+.archive-heading { margin-top: 30px; padding-top: 14px; border-top: 3px solid #9ca3aa; color: var(--navy); }
