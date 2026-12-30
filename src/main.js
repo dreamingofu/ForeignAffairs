@@ -87,10 +87,10 @@ const watch = createWatch({
   directory,
   onAnnounce: announce,
   onKeepAliveChange: () => followLive(),
-  onClose: () => {
+  onClose: ({ openerGone }) => {
     if (isWatchOverlay()) history.replaceState(history.state, '', `${location.pathname}${location.search}#/`);
-    // The button that opened the dialog is gone if the interests changed.
-    if (isPersonal() && document.activeElement === document.body) $('#page [data-action="watch-manage"]')?.focus({ preventScroll: true });
+    // A change of interests replaces the button that opened the dialog, so the browser cannot return to it.
+    if (openerGone && isPersonal()) $('#page [data-action="watch-manage"]')?.focus({ preventScroll: true });
   },
   onPrefsChange: () => { if (isPersonal() && shown === 'pages') keepPlace($('#page'), renderPersonal); },
   onOpenStory: (id) => { location.hash = `#/story/${id}`; },
@@ -590,7 +590,7 @@ function renderPersonal() {
   const now = Date.now();
   const loading = isLiveMode && !live.checkedAt;
   const prefs = watch.preferences();
-  if (isLiveMode && interestsOf(prefs) && !live.error && live.sources.some(isCurrent)) personalVisits.enter(now, () => heldPages(live.all));
+  if (isLiveMode && interestsOf(prefs) && !live.error && live.sources.some(isCurrent)) personalVisits.enter(now, () => heldPages(live.all, now));
   const visit = personalVisits.current();
   paint($('#page'), personalParts({
     data: buildPersonal(isLiveMode ? live.all : [], { prefs, sources: live.sources, visit, now }),

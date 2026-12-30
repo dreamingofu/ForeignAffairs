@@ -87,6 +87,7 @@ export function createWatch({
   let activeTab = 'feed';
   let currentMatches = [];
   let dialog = null;
+  let opener = null; // What had the focus when the dialog opened.
   let toastBox = null;
   const toastTimers = new Map();
   const TABS = ['feed', 'daily', 'manage'];
@@ -524,7 +525,10 @@ export function createWatch({
 
     dialog.addEventListener('close', () => {
       syncBadge();
-      onClose();
+      // The active element is no guide here, because it can still be a control of the closed dialog.
+      const openerGone = Boolean(opener) && !opener.isConnected;
+      opener = null;
+      onClose({ openerGone });
     });
 
     dialog.addEventListener('input', (event) => {
@@ -791,7 +795,10 @@ export function createWatch({
       }
       const el = ensureDialog();
       el.innerHTML = renderDialogShell(dialogProps());
-      if (!el.open) el.showModal();
+      if (!el.open) {
+        opener = document.activeElement;
+        el.showModal();
+      }
       const body = el.querySelector('.watch-drawer-body');
       if (body) body.scrollTop = 0;
       if (activeTab === 'manage' || pushAvailability.reason === 'checking') void refreshPushAvailability();

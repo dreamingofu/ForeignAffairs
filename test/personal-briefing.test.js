@@ -91,13 +91,26 @@ test('a second report on a known story is new coverage, not a new story', () => 
 });
 
 test('a page published again under a new id or time is not new', () => {
-  const visit = returning(5, heldPages(all([flood])));
+  const visit = returning(5, heldPages(all([flood]), NOW - 5 * HOUR));
   const again = { ...flood, id: 'live-flood-2', link: `${flood.link}?utm_source=rss`, publishedAt: NOW - HOUR };
   const result = build(all([again, vote]), { visit });
   assert.deepEqual([ids(result.changed), ids(result.known)], [['vote'], ['flood-2']]);
   assert.equal(result.known[0].change, 'again');
   const archived = build(all([again], [{ ...flood, archivedAt: NOW - 8 * HOUR }]));
   assert.deepEqual(archived.changed, [], 'the older copy is enough, even without a list of pages');
+});
+
+test('a report dated after a visit was not on the page then, so it is new once its time has come', () => {
+  const T = NOW - 2 * HOUR;
+  const early = item('early', 'India opens new river port', 1); // One hour after T, in the feed already.
+  const box = memory();
+  createVisits(() => box, PERSONAL_VISIT_KEY).enter(T, () => heldPages(all([early]), T));
+  assert.equal(build(all([early]), { visit: returning(24), now: T }).total, 0, 'it is not shown at T');
+  const visit = createVisits(() => box, PERSONAL_VISIT_KEY).enter(NOW, () => []);
+  const result = build(all([early]), { visit });
+  assert.deepEqual([result.changed.map((row) => row.change), ids(result.known)], [['new'], []]);
+  const today = item('today', 'India dated report', 0, { dateOnly: true, publishedAt: T + 4 * HOUR });
+  assert.equal(heldPages(all([today, { ...flood, publishedAt: null }]), T).length, 2, 'a date stands for its whole day, and undated reports are held too');
 });
 
 test('a story with a report that has only a date may be older, so it is not called new', () => {
@@ -138,11 +151,11 @@ test('damaged records count as a first visit, and blocked storage never throws',
 });
 
 test('the remembered pages are bounded and hold no addresses', () => {
-  const pages = heldPages(Array.from({ length: 2000 }, (_, i) => item(`n${i}`, `Headline ${i}`, i / 100)));
+  const pages = heldPages(Array.from({ length: 2000 }, (_, i) => item(`n${i}`, `Headline ${i}`, i / 100)), NOW);
   assert.equal(pages.length, 1500);
-  assert.deepEqual(pages.slice(0, 1), heldPages([item('n0', 'Another headline', 3)]), 'the newest are kept, by page');
+  assert.deepEqual(pages.slice(0, 1), heldPages([item('n0', 'Another headline', 3)], NOW), 'the newest are kept, by page');
   assert.ok(pages.every((page) => /^p:[0-9a-f]{32}$/.test(page)));
-  assert.deepEqual(heldPages([{ id: 'live-x' }, null]), []);
+  assert.deepEqual(heldPages([{ id: 'live-x' }, null], NOW), []);
 });
 
 /* ---------- Page ---------- */
@@ -199,7 +212,7 @@ test('new coverage and republished pages are named as such', () => {
   assert.match(words(more.stories), /1 new report.*Known story/i);
   assert.match(words(more.overview), /0 new stories.*1 story with new reports/);
   const again = { ...flood, publishedAt: NOW - HOUR };
-  assert.match(words(page({ items: all([again]), visit: returning(5, heldPages(all([flood]))) }).stories), /Published again since your last visit/);
+  assert.match(words(page({ items: all([again]), visit: returning(5, heldPages(all([flood]), NOW - 5 * HOUR)) }).stories), /Published again since your last visit/);
 });
 
 test('long lists open on request, and stay open', () => {
@@ -242,6 +255,32 @@ test('failures and gaps stay visible, and a partial check limits what it claims'
   assert.match(words(page({ error: 'x', message: 'Could not get news.', items: all([flood]) }).stories), /cannot say whether there is anything new/);
 });
 
+test('an archive that does not cover the time since the last visit leaves open whether anything is new', () => {
+  const archive = (overrides) => ({ items: [], since: NOW - 72 * HOUR, error: false, supported: true, ...overrides });
+  const show = (archiveState, more) => page({ items: all([flood]), archiveState, ...more });
+  for (const state of [archive({ error: true, since: NOW - HOUR }), archive({ error: true }), archive({ since: NOW - HOUR }), archive({ since: null }), archive({ supported: false })]) {
+    const { overview, stories } = show(state);
+    assert.doesNotMatch(words(overview), /\b0 /, JSON.stringify(state));
+    assert.match(words(overview), /1 story matches/);
+    assert.match(words(stories), /Nothing new on your interests is held since your last visit, but the archive does not cover all of that time, so there may have been some/);
+    const none = show(state, { items: all([kenya]) });
+    assert.doesNotMatch(words(none.overview), /\b0 /);
+    assert.doesNotMatch(String(none.overview), /<ul/, 'no empty row');
+    assert.match(words(none.stories), /No report held from the last 24 hours matches your interests, but the archive does not cover all of that time/);
+    assert.match(words(show(state, { items: all([flood, vote]) }).overview), /1 new story/, 'what is known still counts');
+  }
+  // The archive starts within the 24 hours, but before the last visit.
+  const enough = show(archive({ since: NOW - 10 * HOUR }));
+  assert.match(words(enough.overview), /0 new stories/);
+  assert.match(words(enough.stories), /Nothing new on your interests since your last visit\./);
+  assert.match(words(show(archive({ since: NOW - 10 * HOUR }), { items: all([kenya]) }).stories), /does not cover all of that time/);
+  // After an older visit only the 24 hours shown count.
+  const older = { items: all([kenya]), visit: returning(60) };
+  assert.match(words(show(archive({ since: NOW - 30 * HOUR }), older).stories), /No report from the last 24 hours matches your interests\./);
+  assert.match(words(show(archive({ since: NOW - 30 * HOUR }), older).overview), /0 new stories/);
+  assert.match(words(show(archive({ since: NOW - 20 * HOUR }), older).stories), /does not cover all of that time/);
+});
+
 test('first visits, blocked storage, loading and Demo each say what is known', () => {
   assert.match(words(page({ visit: FIRST }).visit), /First visit to this briefing/);
   assert.match(words(page({ visit: FIRST }).stories), /^In the last 24 hours/);
@@ -270,16 +309,19 @@ test('an unchanged refresh leaves the stories alone', () => {
 
 /* ---------- Watchlist and page script ---------- */
 
-test('interests changed here or in another tab reach the page at once', { skip: typeof module.registerHooks !== 'function' && 'needs module.registerHooks' }, async (t) => {
+const canLoad = { skip: typeof module.registerHooks !== 'function' && 'needs module.registerHooks' };
+/** The Watchlist controller with a stand-in for its dialog. */
+async function watchlist(t, options) {
   const hooks = module.registerHooks({ load: (url, context, next) => (url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context)) });
   const box = memory({ 'meridian.watch.v1': JSON.stringify(INDIA) });
   const listeners = {};
   const handlers = {};
-  const dialog = { open: false, setAttribute() {}, addEventListener: (type, fn) => { handlers[type] = fn; }, querySelector: () => null, showModal() { this.open = true; } };
-  const globals = {
-    localStorage: box, addEventListener: (type, fn) => { (listeners[type] ??= []).push(fn); }, removeEventListener() {},
-    document: { querySelector: () => null, createElement: () => dialog, body: { append() {} }, activeElement: null },
+  const dialog = {
+    open: false, isConnected: true, setAttribute() {}, addEventListener: (type, fn) => { handlers[type] = fn; }, querySelector: () => null,
+    showModal() { this.open = true; }, close() { this.open = false; handlers.close(); },
   };
+  const document = { querySelector: () => null, createElement: () => dialog, body: { append() {}, isConnected: true }, activeElement: null };
+  const globals = { localStorage: box, addEventListener: (type, fn) => { (listeners[type] ??= []).push(fn); }, removeEventListener() {}, document };
   const before = Object.fromEntries(Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
   t.after(() => {
@@ -287,15 +329,55 @@ test('interests changed here or in another tab reach the page at once', { skip: 
     for (const [key, own] of Object.entries(before)) { if (own) Object.defineProperty(globalThis, key, own); else delete globalThis[key]; }
   });
   const { createWatch } = await import('../src/watch/ui.js');
+  const watch = createWatch({ directory, ...options });
+  const pick = (subject) => handlers.change({ target: { dataset: { watchSubject: subject }, matches: () => false } });
+  const otherTab = (prefs) => { box.setItem('meridian.watch.v1', JSON.stringify(prefs)); for (const listen of listeners.storage) listen({ key: 'meridian.watch.v1' }); };
+  return { watch, document, pick, otherTab };
+}
+
+test('interests changed here or in another tab reach the page at once', canLoad, async (t) => {
   const seen = [];
-  const watch = createWatch({ directory, onPrefsChange: () => seen.push(watch.preferences()) });
+  const { watch, pick, otherTab } = await watchlist(t, { onPrefsChange: () => seen.push(watch.preferences()) });
   assert.deepEqual(watch.preferences().countries, ['india']);
   watch.open('manage');
-  handlers.change({ target: { dataset: { watchSubject: 'sanctions' }, matches: () => false } });
+  pick('sanctions');
   assert.deepEqual(seen.at(-1).subjects, ['sanctions']);
-  box.setItem('meridian.watch.v1', JSON.stringify({ ...INDIA, countries: ['kenya'] }));
-  for (const listen of listeners.storage) listen({ key: 'meridian.watch.v1' });
+  otherTab({ ...INDIA, countries: ['kenya'] });
   assert.deepEqual([seen.length, seen.at(-1).countries, seen.at(-1).subjects], [2, ['kenya'], []]);
+});
+
+test('closing the dialog says whether the control that opened it is gone', canLoad, async (t) => {
+  const closed = [];
+  const { watch, document, pick } = await watchlist(t, { onClose: (info) => closed.push(info), onPrefsChange: () => { manage.isConnected = false; } });
+  const manage = { isConnected: true };
+  const bell = { isConnected: true };
+  const checkbox = { isConnected: true }; // It keeps the focus until the closed dialog is next drawn.
+  document.activeElement = manage;
+  watch.open('manage');
+  document.activeElement = checkbox;
+  watch.open('manage'); // Opened again while open, as a route change does.
+  pick('sanctions');
+  watch.close();
+  document.activeElement = bell;
+  watch.open();
+  document.activeElement = checkbox;
+  pick('sanctions');
+  watch.close();
+  assert.deepEqual(closed, [{ openerGone: true }, { openerGone: false }], 'the browser itself returns focus to a control that is still there');
+});
+
+test('the page gives focus to the new Manage control only when the old one is gone', () => {
+  const main = read('src/main.js');
+  const start = main.indexOf('  onClose: ') + '  onClose: '.length;
+  const make = new Function('isWatchOverlay', 'isPersonal', '$', 'history', 'location', `return ${main.slice(start, main.indexOf('\n  },', start) + 4)}`);
+  const run = (personal, info) => {
+    const calls = [];
+    make(() => false, () => personal, (selector) => ({ focus: () => calls.push(selector) }), {}, {})(info);
+    return calls;
+  };
+  assert.deepEqual(run(true, { openerGone: true }), ['#page [data-action="watch-manage"]']);
+  assert.deepEqual(run(true, { openerGone: false }), []);
+  assert.deepEqual(run(false, { openerGone: true }), [], 'a story opened from the dialog keeps its own focus');
 });
 
 test('the page script counts a visit only while Live results for the reader’s interests are shown', () => {
@@ -305,7 +387,7 @@ test('the page script counts a visit only while Live results for the reader’s 
   assert.match(main, /isPersonal\(\) \? renderPersonal\(\)/);
   assert.equal(main.match(/personalVisits\.enter\(/g).length, 1);
   const body = main.slice(main.indexOf('function renderPersonal()'), main.indexOf('/** What changed is null in Demo'));
-  assert.match(body, /if \(isLiveMode && interestsOf\(prefs\) && !live\.error && live\.sources\.some\(isCurrent\)\) personalVisits\.enter\(now, \(\) => heldPages\(live\.all\)\)/);
+  assert.match(body, /if \(isLiveMode && interestsOf\(prefs\) && !live\.error && live\.sources\.some\(isCurrent\)\) personalVisits\.enter\(now, \(\) => heldPages\(live\.all, now\)\)/);
   assert.match(body, /watch\.preferences\(\)/);
   assert.doesNotMatch(body, /fetch\(|store\.|readPrefs|setInterval|setTimeout/);
   assert.match(main, /'watch-manage': \(\) => watch\.open\('manage'\)/);

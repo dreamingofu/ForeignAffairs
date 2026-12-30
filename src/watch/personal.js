@@ -21,12 +21,18 @@ export function interestsOf(prefs) {
 
 const tokenOf = (item) => (item?.link ? pageToken(item.source, item.link) : null);
 
+/** The earliest time an item can stand for. A date alone is given as noon, so such a report can be from any time that day. */
+function earliest(item) {
+  const at = eventTime(item);
+  return at !== null && item.dateOnly ? at - HALF_DAY : at;
+}
+
 /**
- * Digests of the pages held now, newest first. They cover every report, not only matches, so that a later
- * change of interests cannot make an old page look new.
+ * Digests of the pages held at `now`, newest first. They cover every report, not only matches, so that a later change of
+ * interests cannot make an old page look new. A report dated after `now` is not shown yet, so it does not count as held.
  */
-export function heldPages(items) {
-  const dated = items.filter((item) => item?.link).sort((a, b) => (eventTime(b) ?? 0) - (eventTime(a) ?? 0));
+export function heldPages(items, now) {
+  const dated = items.filter((item) => item?.link && (earliest(item) ?? now) <= now).sort((a, b) => (eventTime(b) ?? 0) - (eventTime(a) ?? 0));
   return [...new Set(dated.map(tokenOf).filter(Boolean))].slice(0, MAX_HELD);
 }
 
@@ -51,11 +57,7 @@ function createMembers(items) {
  */
 function changeOf(story, members, { previous, held }) {
   const wasHeld = (item) => Boolean(held?.has(tokenOf(item)));
-  const known = members.some((item) => {
-    const at = eventTime(item);
-    // A date alone is given as noon, so such a report can be from any time that day.
-    return wasHeld(item) || (at !== null && at - (item.dateOnly ? HALF_DAY : 0) <= previous);
-  });
+  const known = members.some((item) => wasHeld(item) || (earliest(item) ?? Infinity) <= previous);
   const older = new Set(members.filter((item) => eventTime(item) !== null && eventTime(item) <= previous).map(tokenOf));
   const recent = (story.coverage ?? [story]).filter((item) => !item.dateOnly && eventTime(item) > previous);
   const added = recent.filter((item) => !wasHeld(item) && !older.has(tokenOf(item))).length;

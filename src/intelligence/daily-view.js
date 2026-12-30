@@ -39,12 +39,12 @@ function dateline({ isLive, now }) {
     : html`<span>Example edition</span>`}</p>`;
 }
 
-/** Reports that have left the feeds come only from the archive. Null while nothing is known about it. */
-function archiveGap(archive, { sources, now }) {
+/** Reports that have left the feeds come only from the archive. Null if it reaches back to `from`, or while nothing is known about it. */
+export function archiveGap(archive, { sources, now, from = now - DAY }) {
   if (!archive) return null;
   if (archive.error) return { failed: true, text: 'The archive could not be read fully.' };
   if (!archive.supported) return sources.length ? { failed: true, text: 'No archive is available.' } : null;
-  return archive.since === null || archive.since > now - DAY ? { failed: false, text: 'The archive does not reach back 24 hours yet.' } : null;
+  return archive.since === null || archive.since > from ? { failed: false, text: 'The archive does not reach back 24 hours yet.' } : null;
 }
 
 /** What the reader can rely on now. The full state of each source is on the page of all headlines. */

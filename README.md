@@ -153,7 +153,7 @@ In Demo, the briefing shows invented examples, labelled as such, with no source 
 - **Matches.** Every matching story is listed once, with the interests it matched, its original reports, its source assessment and a save button. The order is that of the **Daily** tab of the Watchlist, and longer lists open on request.
 - **Since your last visit.** The page names the time of your last visit to it and sets apart new stories and known stories with new reports. A page that a publisher only dates or lists again is not new, and a changed interest does not make older stories new. A report that reached its feed late can count as already published.
 - **Visits.** This baseline is separate from that of Intelligence. It stays in the browser's local storage, with digests of the pages held at the time, and is never sent to the server. A visit counts once Live results for your interests are shown. Failed loads, Demo and a page without interests do not count. It lasts until the page is reloaded or closed.
-- **Gaps.** Sources that could not be refreshed and a short archive are named, and without an answer the page does not claim that there is nothing new. If your last visit was more than 24 hours ago, it says which period is not shown.
+- **Gaps.** Sources that could not be refreshed and a short archive are named, and without an answer, or when the archive does not cover the time since your last visit, the page does not claim that there is nothing new. If your last visit was more than 24 hours ago, it says which period is not shown.
 
 ### Past dates and comparison
 

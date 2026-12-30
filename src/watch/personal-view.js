@@ -1,6 +1,6 @@
 // Markup for Your briefing. It only draws what personal.js selects, and the page script passes that in.
 import { count, day, evidencePanel, reports, storyKey, storySources } from '../intelligence/briefing-view.js';
-import { briefingTabs, status } from '../intelligence/daily-view.js';
+import { archiveGap, briefingTabs, status } from '../intelligence/daily-view.js';
 import { isCurrent } from '../intelligence/view.js';
 import { clock, timeAgo } from '../lib/events.js';
 import { html, raw } from '../lib/html.js';
@@ -33,17 +33,19 @@ function visitText(visit, now) {
   return 'Your last visit is compared when a live source answers.';
 }
 
-function overview({ data, returning, observed, certain }) {
+/** A zero is shown only if the record of its period is complete. */
+function overview({ data, returning, observed, dayComplete, visitComplete }) {
   if (!observed) return '';
   const fresh = data.changed.filter((row) => row.change === 'new').length;
   const more = data.changed.length - fresh;
   const figure = (value, one, many) => html`<li><strong>${value}</strong> ${value === 1 ? one : many}</li>`;
-  return html`<ul class="daily-overview" aria-label="Matching coverage in the last 24 hours">
-    ${figure(data.total, 'story matches your interests', 'stories match your interests')}
-    ${figure(data.publishers, 'news publisher', 'news publishers')}
-    ${returning && (fresh > 0 || certain) && figure(fresh, 'new story', 'new stories')}
-    ${returning && more > 0 && figure(more, 'story with new reports', 'stories with new reports')}
-  </ul>`;
+  const figures = [
+    (data.total > 0 || dayComplete) && figure(data.total, 'story matches your interests', 'stories match your interests'),
+    (data.publishers > 0 || dayComplete) && figure(data.publishers, 'news publisher', 'news publishers'),
+    returning && (fresh > 0 || visitComplete) && figure(fresh, 'new story', 'new stories'),
+    returning && more > 0 && figure(more, 'story with new reports', 'stories with new reports'),
+  ].filter(Boolean);
+  return figures.length > 0 && html`<ul class="daily-overview" aria-label="Matching coverage in the last 24 hours">${figures}</ul>`;
 }
 
 /** What the reader should know about a story's novelty. */
@@ -77,19 +79,21 @@ function list(rows, name, options) {
       <summary data-id="${id}">${count(rows.length - LIMIT, 'more story', 'more stories')}</summary>${items(rows.slice(LIMIT))}</details>`}`;
 }
 
-/** Nothing new is a finding only if sources answered. */
-function quietText({ error, sources }) {
+const GAP = ', but the archive does not cover all of that time, so there may have been some.';
+
+/** Nothing new is a finding only if sources answered and the archive covers the time since the visit. */
+function quietText({ error, sources, visitGap }) {
   if (error || !sources.some(isCurrent)) return 'The latest check failed, so Meridian cannot say whether there is anything new.';
-  return `Nothing new on your interests since your last visit${sources.every(isCurrent) ? '' : ' from the sources that answered'}.`;
+  return `Nothing new on your interests ${visitGap ? 'is held ' : ''}since your last visit${sources.every(isCurrent) ? '' : ' from the sources that answered'}${visitGap ? GAP : '.'}`;
 }
 
 function storiesPart(options) {
-  const { data, loading, returning, observed, sources } = options;
+  const { data, loading, returning, observed, sources, dayGap } = options;
   if (loading) return '';
   const { changed, known } = data;
   if (!observed) return html`<div class="daily-empty"><p>Until a source answers, this briefing cannot say whether there are matching stories.</p></div>`;
   if (!changed.length && !known.length) {
-    return html`<div class="daily-empty"><p>No report from the last 24 hours${sources.every(isCurrent) ? '' : ' from the sources that answered'} matches your interests.</p>
+    return html`<div class="daily-empty"><p>No report ${dayGap && 'held '}from the last 24 hours${sources.every(isCurrent) ? '' : ' from the sources that answered'} matches your interests${dayGap ? GAP : '.'}</p>
       <p>${manage('Change interests')} ${ELSEWHERE}</p></div>`;
   }
   const section = (name, title, body) => html`<section class="personal-part" aria-labelledby="personal-${name}"><h2 id="personal-${name}">${title}</h2>${body}</section>`;
@@ -107,9 +111,14 @@ export function personalParts({
   const active = interests !== null && mode === 'live';
   const rows = active ? [...data.changed, ...data.known] : [];
   const observed = active && !loading && (rows.length > 0 || (!error && sources.some(isCurrent)));
+  const returning = visit?.status === 'returning';
+  const answered = !error && sources.every(isCurrent);
+  const dayGap = archiveGap(archiveState, { sources, now }) !== null;
+  // Only the time since the visit matters for what is new, and never more than the 24 hours shown.
+  const visitGap = returning && archiveGap(archiveState, { sources, now, from: Math.max(visit.previous, now - DAY) }) !== null;
   const options = {
     data, now, sources, error, loading, disclosed, save, credit, archive, observed,
-    returning: visit?.status === 'returning', certain: !error && sources.every(isCurrent),
+    returning, dayGap, visitGap, dayComplete: answered && !dayGap, visitComplete: answered && !visitGap,
   };
   return {
     head: html`<div class="daily-head"><h1 tabindex="-1">Your briefing</h1>${briefingTabs('personal')}</div>`,
