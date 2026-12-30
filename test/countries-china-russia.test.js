@@ -131,12 +131,12 @@ test('a search for both names or for a turning point finds the shared history', 
 /* ---------- Dated history for the other countries ---------- */
 
 test('a country without its own research shows the dated entries that name it', () => {
-  const found = named('india');
+  const found = named('united-kingdom');
   assert.ok(found.length >= 2);
   for (const { entry, title, date, href, from } of found) {
     assert.ok(entry.sources.length && title && date && from, title);
     assert.match(href, /^#\/[a-z-]+\/[a-z-]+(\/[a-z0-9-]+)?$/);
-    assert.ok(lib.mentionedCountries(`${entry.title}. ${entry.text}`, directory).some((c) => c.slug === 'india'), title);
+    assert.ok(lib.mentionedCountries(`${entry.title}. ${entry.text}`, directory).some((c) => c.slug === 'united-kingdom'), title);
   }
   const years = found.map((f) => lib.yearOf(f.date));
   assert.deepEqual(years, years.toSorted((a, b) => a - b));
@@ -156,11 +156,11 @@ test('named entries point at a page that holds them, and never at the country’
 });
 
 test('the page of such a country links and labels the entries, and explains the selection', () => {
-  const page = countryPage('india');
+  const page = countryPage('united-kingdom');
   assert.match(page, /id="dated"/);
-  assert.ok(page.includes('href="#/india/dated"'), 'missing from the page contents');
-  for (const { href } of named('india')) assert.ok(page.includes(`href="${href}"`), href);
-  assert.match(page, /not a full history of India/);
+  assert.ok(page.includes('href="#/united-kingdom/dated"'), 'missing from the page contents');
+  for (const { href } of named('united-kingdom')) assert.ok(page.includes(`href="${href}"`), href);
+  assert.match(page, /not a full history of United Kingdom/);
   assert.ok(page.includes('id="labels"'), 'labels are used but not explained');
   // Researched pages have their own timeline, and an unnamed country gets no empty section.
   assert.doesNotMatch(countryPage('china'), /id="dated"/);

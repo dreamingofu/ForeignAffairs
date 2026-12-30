@@ -1,6 +1,6 @@
 # Country Intelligence
 
-A searchable section at `countries.html`: 200 places, researched pages for China, Cuba, Iran, Russia, Ukraine and the United States, and shared histories for China and Russia and for Cuba and Iran.
+A searchable section at `countries.html`: 200 places, researched pages for China, Cuba, India, Iran, Pakistan, Russia, Ukraine and the United States, and shared histories for China and Russia, Cuba and Iran, and India and Pakistan.
 
 ## Run it
 
@@ -21,6 +21,7 @@ PORT=4196 npm run serve   # then open http://127.0.0.1:4196/countries.html
 | `countries.html#/united-states`, `#/ukraine/controversies` | A researched country, or one section of it |
 | `countries.html#/cuba/iran`, `#/iran/cuba` | Shared history, from either side |
 | `countries.html#/china/russia`, `#/russia/china` | Shared history of China and Russia, from either side |
+| `countries.html#/india/pakistan`, `#/pakistan/india` | Shared history of India and Pakistan, from either side |
 | `countries.html#/cuba/iran/credit-line` | One dated entry |
 
 From the home page: **Countries** in the navigation, **Country Intelligence** in the Explore menu, or the search box.
@@ -32,20 +33,21 @@ From the home page: **Countries** in the navigation, **Country Intelligence** in
 | `src/countries/roster.js` | The 200 places, former names and UN status. Edit this by hand. |
 | `src/countries/directory.json`, `public/data/country-profiles.json` | Generated. Do not edit. |
 | `scripts/bake-countries.mjs` | Builds both generated files from a pinned Factbook revision |
-| `src/countries/deep/` | Researched entries, one file per country or pair. `sources.js` lists the Cuba and Iran sources and the review date; `sources-us-ukraine.js` lists the United States and Ukraine sources; `sources-china-russia.js` lists the China and Russia sources. |
+| `src/countries/deep/` | Researched entries, one file per country or pair. `sources.js` lists the Cuba and Iran sources and the review date; `sources-us-ukraine.js` lists the United States and Ukraine sources; `sources-china-russia.js` lists the China and Russia sources; `sources-india-pakistan.js` lists the India and Pakistan sources. |
 | `src/countries/evidence.js` | Evidence labels and the rules for using them |
 | `src/countries/lib.js`, `match.js` | Search, routes and links between countries |
 | `src/countries/views.js`, `main.js`, `countries.css` | The pages |
 | `test/countries.test.js` | Coverage, search, evidence and money rules |
 | `test/countries-us-ukraine.test.js` | Section, source, date-order and money rules for the United States and Ukraine |
 | `test/countries-china-russia.test.js` | Section, source, date-order, money, shared-history and dated-event rules for China, Russia and unnamed countries |
+| `test/countries-india-pakistan.test.js` | Section, source, date-order, money, shared-history and Indus Waters Treaty status rules for India and Pakistan |
 
 To rebuild the data: `node scripts/bake-countries.mjs`. It downloads the pinned revision and checks Wikipedia article titles.
 
 ## Coverage
 
 - All 193 UN members, both UN observer States (Holy See, Palestine), and Cook Islands, Kosovo, Niue, Taiwan and Western Sahara, each with a status line.
-- Every place except China, Cuba, Iran, Russia, Ukraine and the United States relies on one source: the archived CIA World Factbook. It is a US government view, in the public domain, and closed on 4 February 2026. The pages say so, and say that controversies were not researched.
+- Every place except China, Cuba, India, Iran, Pakistan, Russia, Ukraine and the United States relies on one source: the archived CIA World Factbook. It is a US government view, in the public domain, and closed on 4 February 2026. The pages say so, and say that controversies were not researched.
 - Countries without their own researched profile also show dated, sourced events from Meridian’s researched pages that name them, labelled as a partial selection rather than a full history.
 - Palestine combines two Factbook pages. Every value names the part it describes, because the two sets of figures cannot be merged.
 - "Countries named in this history" is a name match, not a judgement about the relationship.
@@ -93,6 +95,18 @@ The test checks that origins are named and differ. It cannot tell whether two or
 - Controversies including Xinjiang, Hong Kong national security laws, the South China Sea arbitration award and EU sanctions over trade with Russia carry the Disputed label with both sides stated. ICC arrest warrants carry the Alleged label because a warrant is not a verdict.
 - Some primary pages returned automated access blocks or maintenance notices during review, including Air University CASI, Asia Times and two Chinese ministry URLs. Where an accessible copy of an official text was readable, such as the Wayback capture of Khrushchev’s July 1960 letter, the University of Cagliari PDF of the May 1989 Gorbachev and Deng transcript, and China’s archived 12 July 2016 South China Sea statement, that copy is linked and marked. The Hong Kong Joint Declaration uses the full UN Treaty Series volume PDF at page 39.
 - Review first for freshness, namely bilateral trade totals, Power of Siberia 2 price talks, EU sanctions listings, nuclear warhead estimates and GDP figures.
+
+### India and Pakistan, 29 December 2026
+
+- India and Pakistan draw on UN records, World Bank assessments and GDP series, US diplomatic histories, Arms Control Association estimates, PCA docket records, Indian official pages, legal commentary and independent news reports. No Indian or Pakistani state archive was consulted.
+- The historical 1960 Indus Waters Treaty is kept separate from current implementation. The April 2025 abeyance decision, the 10 May 2025 ceasefire, the 31 August 2026 unanimous Court of Arbitration award in the Indus Waters Western Rivers Arbitration and India’s rejection of arbitral jurisdiction sit as separate dated entries with competing positions attributed to each party.
+- Indus Waters Treaty Article V (UNTS Vol. 419, PDF pp. 148 and 150) committed India to a fixed £62,060,000 in ten equal annual instalments payable to the World Bank for the Indus Basin Development Fund. That clause establishes a treaty obligation rather than verified receipts, so annual receipts and final closeout figures remain unstated, and the ledger dates the obligation to `1960`. Pakistan’s 2022 flood assessment stays on Pakistan’s profile rather than the bilateral ledger, using the live World Bank press release URL ending in `new-assessme`.
+- Verified supplemental references include the World Bank Indus Waters Treaty fact sheet dated 11 July 2018, the UN Peacemaker Simla Agreement PDF, the PCA case page (`https://pca-cpa.org/en/cases/284/`), and the direct 31 August 2026 PCA press release PDF (`https://docs.pca-cpa.org/2026/08/3c1dbc21-2023-01-20260831-pca-press-release.pdf`).
+- The ASIL summary dated 21 September 2026 contains a date typo saying April 2026 for India’s abeyance decision. Al Jazeera reporting from 11 November 2026 and the 31 August 2026 PCA press release confirm April 2025, which the pages use and note in `sources-india-pakistan.js`.
+- Reader-facing profiles state editorial gaps directly. Primary IMF programme documents were not reviewed, so Pakistan’s 37-month Extended Fund Facility reported at about $7 billion is cited to Al Jazeera with attribution and exact cumulative disbursements are left unstated.
+- Searching for both names returns `#/india/pakistan` first, ahead of individual timeline hits from any pair including `#/china/russia/sco`, independent of pair registration order.
+- In the shared ledger, the 1960 Article V payment obligation (`indus-waters`), the IMF facility (`imf-eff`), FY 2025–2026 central bank import payments (`trade-halt`, $203.8 million despite formal trade suspension) and hydroelectric project arbitration orders (`indus-award-2026`) are separated so non-comparable figures are never summed.
+- Review first for freshness, namely the Neutral Expert decision on Ratle and Kishenganga expected in July 2027, bilateral trade figures, IMF review disbursements, nuclear warhead estimates and GDP figures.
 
 ## Adding a researched country
 
