@@ -1,0 +1,103 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { estimateSeverity, explainSeverity } from '../src/lib/estimate.js';
+
+const level = (text) => explainSeverity(text).level;
+const reasons = (text) => explainSeverity(text).reasons.join(' ');
+
+test('the short estimate always agrees with the explained one', () => {
+  for (const text of ['Four dead after storms', 'No deaths reported after storm', 'Puppy visits Vatican', 'Heart attack risk falls']) {
+    const { level: l, matched } = explainSeverity(text);
+    assert.deepEqual(estimateSeverity(text), { level: l, matched });
+  }
+});
+
+test('every estimate gives at least one reason in words', () => {
+  for (const text of ['Four dead after storms', 'Puppy visits Vatican', 'Floods close roads']) assert.ok(explainSeverity(text).reasons[0].length > 20, text);
+  assert.match(reasons('Organisers detained after 21 die at concert crush'), /“21 die”/);
+});
+
+test('negated harm does not raise severity', () => {
+  assert.equal(level('Ferry runs aground, no deaths reported'), 'low');
+  assert.equal(level('Nobody was killed when the bridge closed'), 'low');
+  assert.equal(level('Village celebrates a year without attacks'), 'low');
+  assert.match(reasons('Ferry runs aground, no deaths reported'), /“deaths”.*did not happen/);
+  // Words that only look like a negation.
+  assert.equal(level('No end to war in Sudan'), 'high');
+  assert.equal(level('No arrests after attack in Kenya'), 'high');
+  assert.equal(level('No deal to end war'), 'high');
+});
+
+test('possible, prevented or denied violence is not scored as violence that happened', () => {
+  for (const text of ['Zelenskyy warns Russia planning significant missile attack', 'Police foil bomb attack in Berlin', 'Iran denies attack on tanker', 'Diplomats race to prevent war']) {
+    assert.equal(level(text), 'medium', text);
+  }
+  assert.equal(level('Fears over what could follow US strikes The US strike on a shipyard left people uncertain'), 'high');
+});
+
+test('figurative and unrelated uses are ignored, and the reason says so', () => {
+  for (const text of ['Heart attack risk falls with exercise', 'Film is a box office bomb', 'Leaders trade blows in war of words', 'US strikes deal with Japan', 'Teachers’ strike on Monday closes classrooms', 'War museum opens new wing']) {
+    assert.equal(level(text), 'low', text);
+  }
+  assert.match(reasons('Heart attack risk falls with exercise'), /“heart attack”/i);
+  assert.equal(level('Google says code stolen in wave of cyber-attacks'), 'medium');
+});
+
+test('an obituary of one person is not a mass-casualty event', () => {
+  assert.equal(level('Adoption rights campaigner dies aged 93'), 'low');
+  assert.equal(level('Boy dies aged 9 after attack in Kenya'), 'high');
+});
+
+test('past events and background pieces score lower than new ones', () => {
+  assert.equal(level('One year after the deadly fire in Crans-Montana, survivors rebuild'), 'low');
+  assert.equal(level('In 1962 war seemed close, letters show'), 'low');
+  assert.equal(level('How we got here: 7 moments. After a US strike on Cuba, we look back at the rivalry'), 'medium');
+  assert.equal(level('Opinion: The attack on Cuba was a mistake'), 'medium');
+  assert.equal(level('Fact check: Old videos falsely linked to US attack on Cuba'), 'medium');
+  // A new toll is never discounted by a passing mention of the past.
+  assert.equal(level('A year after the war began, strikes kill 12'), 'high');
+  assert.equal(level('Earthquake kills 40, the worst since 1962'), 'high');
+});
+
+test('a question about a recent event keeps its level, with a note', () => {
+  assert.equal(level('Why has the US struck Cuba and what do we know so far?'), 'high');
+  assert.match(reasons('Why has the US struck Cuba and what do we know so far?'), /question/);
+});
+
+test('civilian harm and escalation count without a death', () => {
+  assert.equal(level('Thousands flee fighting near border'), 'medium');
+  assert.equal(level('Dozens injured in market collapse'), 'medium');
+  assert.equal(level('Border row escalates as army mobilises'), 'medium');
+  assert.match(reasons('Thousands flee as attack hits town'), /civilians/);
+  assert.equal(level('US strikes hit Cuba'), 'high');
+});
+
+test('a hazard that hurt nobody drops a level', () => {
+  assert.equal(level('Earthquake shakes Chile, no injuries reported'), 'medium');
+  assert.equal(level('Earthquake shakes Chile'), 'high');
+});
+
+test('zero and denied numbers are not tolls', () => {
+  for (const text of ['0 people killed in bus crash', 'Zero deaths after storm']) {
+    assert.equal(level(text), 'medium', text); // The crash and the storm still count.
+    assert.doesNotMatch(reasons(text), /number of deaths/);
+  }
+  assert.equal(level('Officials deny 50 people died'), 'medium');
+  assert.match(reasons('Officials deny 50 people died'), /denies/);
+  assert.equal(level('10 people killed in bus crash'), 'high');
+  assert.equal(level('5,000 people killed'), 'high');
+});
+
+test('a question about what could happen is not an event, and the month May is not a modal', () => {
+  assert.equal(level('Could a war erupt?'), 'medium');
+  assert.equal(level('Would an attack on the port change trade?'), 'medium');
+  assert.equal(level('On 3 May attack in Kabul hurt dozens'), 'high');
+});
+
+test('an earlier year marks a past event, with grace just after New Year', () => {
+  const at = (text, date) => explainSeverity(text, Date.parse(date)).level;
+  assert.equal(at('The president died in 2023', '2026-12-29'), 'low');
+  assert.equal(at('Forty killed in 2026 attack', '2026-12-29'), 'high');
+  assert.equal(at('Forty people died in 2026', '2027-01-03'), 'high');
+  assert.equal(at('Forty people died in 2026', '2027-06-03'), 'low');
+});
