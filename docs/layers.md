@@ -23,7 +23,8 @@ Choices last until the page is reloaded. The story list beside the map always st
 
 ## Limits
 
-- Subjects are keyword estimates from the headline and summary. A story can have several and stays while any of them is on. Without a match the topic decides.
+- Subjects are English and Spanish keyword estimates from the headline and summary, even when a Spanish headline has no summary. Word boundaries include accented letters. A story can have several and stays while any of them is on. Without a match the topic decides.
+- Spanish names for the eight shipping routes are recognized alongside their English names.
 - Stories without a place are never on the map and are not counted.
 - Records centre on Cuba, Iran, Ukraine and the United States. A missing line does not mean that no tie exists.
 - Records that ended before 2022 are left out. Treaties stay, each with its date. The rule is `isCurrent` in `ties.js`.

@@ -30,6 +30,21 @@ test('stories are sorted into every subject the layers cover', () => {
   for (const [title, topic, expected] of cases) assert.deepEqual(subjectsOf(story(title, topic)), expected, title);
 });
 
+test('Spanish headlines without summaries are sorted into their subjects', () => {
+  const cases = [
+    ['Fuerzas rusas lanzan un ataque contra Kiev', ['conflict', 'security']],
+    ['La UE impone sanciones a Rusia', ['sanctions']],
+    ['Diplomáticos se reúnen en la cumbre regional', ['diplomacy']],
+    ['Aumentan las exportaciones de petróleo', ['economy']],
+    ['La OTAN despliega tropas en la frontera', ['security']],
+    ['Refugiados necesitan ayuda humanitaria', ['humanitarian']],
+    ['Un terremoto sacude la región', ['disasters']],
+    ['Sin embargo, el debate continúa', ['other']],
+    ['El cantante sufrió un ataque al corazón', ['other']],
+  ];
+  for (const [title, expected] of cases) assert.deepEqual(subjectsOf(story(title)), expected, title);
+});
+
 test('a story can belong to several subjects', () => {
   assert.deepEqual(subjectsOf(story('Wildfire forces thousands of evacuations', 'Climate')), ['humanitarian', 'disasters']);
   assert.deepEqual(subjectsOf(story('Sanctions return as fighting resumes', 'Security')), ['conflict', 'sanctions']);
@@ -181,6 +196,23 @@ test('a chokepoint lists the stories in view that name it, and no others', () =>
   assert.deepEqual(storiesNaming(hormuz, []), []);
   const suez = chokepoints.find((c) => c.id === 'suez');
   assert.deepEqual(storiesNaming(suez, demoEvents), []);
+});
+
+test('Spanish chokepoint names, including accented names, match their stories', () => {
+  const cases = [
+    ['hormuz', 'El estrecho de Ormuz vuelve a abrirse'],
+    ['malacca', 'El estrecho de Malaca se reabre'],
+    ['suez', 'El canal de Suez queda bloqueado'],
+    ['bab-el-mandeb', 'El estrecho de Bab el Mandeb sigue cerrado'],
+    ['turkish-straits', 'El Bósforo y los Dardanelos vuelven a operar'],
+    ['danish-straits', 'El Öresund registra más tráfico'],
+    ['panama', 'El canal de Panamá limita el paso de buques'],
+    ['good-hope', 'Buques rodean el Cabo de Buena Esperanza'],
+  ];
+  for (const [id, title] of cases) {
+    const c = chokepoints.find((item) => item.id === id);
+    assert.deepEqual(storiesNaming(c, [story(title)]).map((e) => e.title), [title], title);
+  }
 });
 
 /* ---------- What the reader sees ---------- */
