@@ -44,15 +44,20 @@ export function filterCountries(directory, query, selected = [], limit = 8) {
   return matchCountries(directory, trimmed).filter((c) => !chosen.has(c.slug)).slice(0, limit);
 }
 
+function formatAlternatives(names, total) {
+  if (total > 2) return `${names.join(', ')} or ${total - 2} more`;
+  return names.join(' or ');
+}
+
 export function describeRules(prefs, directory) {
   const parts = [];
   if (prefs.countries.length) {
     const names = prefs.countries.slice(0, 2).map((slug) => directory.find((c) => c.slug === slug)?.name ?? slug);
-    parts.push(prefs.countries.length > 2 ? `${names.join(', ')} and ${prefs.countries.length - 2} more` : names.join(' and '));
+    parts.push(formatAlternatives(names, prefs.countries.length));
   }
   if (prefs.subjects.length) {
     const names = prefs.subjects.slice(0, 2).map((k) => SUBJECTS[k]?.label ?? k);
-    parts.push(prefs.subjects.length > 2 ? `${names.join(', ')} and ${prefs.subjects.length - 2} more` : names.join(' and '));
+    parts.push(formatAlternatives(names, prefs.subjects.length));
   }
   if (!parts.length) return 'No watchlist rules set.';
   return `Watching ${parts.join(' for ')}.`;

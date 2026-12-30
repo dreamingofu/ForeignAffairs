@@ -315,8 +315,10 @@ test('rule helpers reflect OR within group and AND between groups', () => {
   assert.equal(hasRules({ ...defaultPrefs(), countries: ['india'] }), true);
   assert.equal(hasRules({ ...defaultPrefs(), subjects: ['sanctions'] }), true);
   assert.match(describeRules(defaultPrefs(), sampleDirectory), /No watchlist rules/);
-  assert.match(describeRules({ ...defaultPrefs(), countries: ['india'], subjects: ['sanctions'] }, sampleDirectory), /India/);
-  assert.match(describeRules({ ...defaultPrefs(), countries: ['india'], subjects: ['sanctions'] }, sampleDirectory), /Sanctions/);
+  assert.equal(describeRules({ ...defaultPrefs(), countries: ['india', 'iran'] }, sampleDirectory), 'Watching India or Iran.');
+  assert.equal(describeRules({ ...defaultPrefs(), countries: ['india', 'iran', 'ukraine'] }, sampleDirectory), 'Watching India, Iran or 1 more.');
+  assert.equal(describeRules({ ...defaultPrefs(), countries: ['india', 'iran'], subjects: ['sanctions', 'conflict'] }, sampleDirectory), 'Watching India or Iran for Sanctions or Conflict.');
+  assert.equal(describeRules({ ...defaultPrefs(), countries: ['india'], subjects: ['sanctions'] }, sampleDirectory), 'Watching India for Sanctions.');
 });
 
 test('watch stylesheet scopes rules under .watch and avoids locking body scroll', () => {
@@ -384,9 +386,14 @@ test('watch views render escaped markup, clear empty states and accessible contr
     permission: 'default',
   }));
   assert.match(shell, /id="watch-title"/);
-  assert.match(shell, /Choose India and Sanctions to see only sanctions stories about India\./);
-  assert.match(shell, /This watchlist stays in your browser\./);
-  assert.match(shell, /Keep Live open for alerts on reports from the past two hours\./);
+  const scopeBlock = shell.slice(shell.indexOf('data-watch-slot="scope"'), shell.indexOf('id="watch-panel-feed"'));
+  assert.doesNotMatch(scopeBlock, /Choose India and Sanctions/);
+  assert.match(scopeBlock, /This watchlist stays in your browser\./);
+  assert.match(scopeBlock, /Keep Live open for alerts on reports from the past two hours\./);
+  const manageBlock = shell.slice(shell.indexOf('id="watch-panel-manage"'));
+  assert.match(manageBlock, /any picked country/i);
+  assert.match(manageBlock, /any picked subject/i);
+  assert.match(manageBlock, /both groups/i);
   assert.doesNotMatch(shell, /server push/i);
   assert.match(shell, /applies to alerts only/i);
   assert.match(shell, /Remove India/);
@@ -400,8 +407,9 @@ test('watch views render escaped markup, clear empty states and accessible contr
 
   assert.match(String(renderDesktopControl(defaultPrefs(), 'unsupported')), /disabled/);
   assert.match(String(renderDesktopControl(defaultPrefs(), 'denied')), /Blocked by browser settings/);
-  const toast = String(renderToastCard({ story: { id: 'live-9', title: 'Alert <now>', severity: 'high' }, reasons: ['Iran'] }));
+  const toast = String(renderToastCard({ story: { id: 'live-9', title: 'Alert <now>', severity: 'high', source: 'bbc' }, reasons: ['Iran'] }));
   assert.match(toast, /Alert &lt;now&gt;/);
+  assert.match(toast, /BBC News/);
   assert.match(toast, /High severity \(estimated\)/);
 
   // Dialog splits Feed and Manage tabs, avoids autofocus, hides empty-query suggestions.
