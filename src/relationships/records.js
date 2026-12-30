@@ -40,9 +40,21 @@ const R = {
   korea: s('Yale Avalon Project', 'Mutual Defense Treaty Between the United States and the Republic of Korea', '1 October 1953', 'Official record', `${AVALON}/kor001.asp`),
   philippines: s('Yale Avalon Project', 'Mutual Defense Treaty Between the United States and the Republic of the Philippines', '30 August 1951', 'Official record', `${AVALON}/phil001.asp`),
   anzus: s('Yale Avalon Project', 'Security Treaty Between the United States, Australia, and New Zealand', '1 September 1951', 'Official record', `${AVALON}/usmu002.asp`),
+  canadaAid: s('Canadian Department of National Defence', 'Canadian military support to Ukraine', '', 'Official record', 'https://www.canada.ca/en/department-national-defence/campaigns/canadian-military-support-to-ukraine.html'),
+  ukTanks: s('UK Ministry of Defence', 'Defence Secretary oral statement on war in Ukraine', '16 January 2023', 'Official record', 'https://www.gov.uk/government/speeches/defence-secretary-oral-statement-on-war-in-ukraine--2'),
+  ukLoan: s('UK Government', 'First £752 million tranche of loan sent to Ukraine for military equipment', '7 March 2025', 'Official record', 'https://www.gov.uk/government/news/first-752-million-tranche-of-loan-sent-to-ukraine-for-military-equipment'),
+  polandTanks: s('Polish Ministry of National Defence', 'Korean military equipment already in Poland', '6 December 2022', 'Official record', 'https://www.gov.pl/web/national-defence/korean-military-equipment-already-in-poland'),
+  indiaRafale: s('Indian Ministry of Defence', 'Induction Ceremony of Rafale Aircraft into Indian Air Force', '9 September 2020', 'Official record', 'https://www.pib.gov.in/PressReleasePage.aspx?PRID=1652563&lang=2&reg=48'),
+  brazilGripen: s('Brazilian Ministry of Defence', 'FAB assina contrato para aquisição de 36 caças Gripen NG', '27 October 2014', 'Official record', 'https://www.gov.br/defesa/pt-br/centrais-de-conteudo/noticias/ultimas-noticias/brasil-assina-contrato-para-aquisicao-de-36-cacas-gripen-ng/', 'In Portuguese.'),
+  japanGrants: s('Japanese Ministry of Foreign Affairs', 'Exchange of Notes in Fiscal Year 2024, Grant Aid', '', 'Official record', 'https://www.mofa.go.jp/mofaj/gaiko/oda/files/100651720.pdf#page=10'),
 };
 
-/** `now` marks a record that describes how things stood on the review date, for the summary line. */
+/**
+ * `now` marks a record that describes how things stood on the review date, for the summary line.
+ * `also` names a narrower type that finds the record too, and that it is shown as. `type` keeps finding it.
+ * `transfer` says who gives what to whom, and how far the cited sources say it got. Its direction is always written out, because
+ * `between` has none. Leave it out when goods went both ways, or when the giver was a state that no longer exists.
+ */
 export const records = [
   /* Cuba and the United States */
   {
@@ -135,6 +147,7 @@ export const records = [
   },
   {
     id: 'ukraine-us-aid', between: ['ukraine', 'united-states'], type: 'security', date: 'February 2022 – September 2026', sort: 2022,
+    transfer: { from: 'united-states', to: 'ukraine', stage: 'Committed' },
     title: 'More than $65.6 billion in military aid committed', evidence: 'documented', covers: 'The amount reported as committed, not the amount delivered.',
     text: 'The US committed more than $65.6 billion in defence articles and services from February 2022 through September 2026, according to the inspector general quoted in the report. A commitment is not a delivery. The Pentagon has not published the total value of the weapons delivered from its own stocks.',
     sources: [R.crsAid],
@@ -191,7 +204,8 @@ export const records = [
     sources: [R.osw],
   },
   {
-    id: 'iran-russia-drones', between: ['iran', 'russia'], type: 'security', date: '2022 – today', sort: 2022.7,
+    id: 'iran-russia-drones', between: ['iran', 'russia'], type: 'security', also: 'arms', date: '2022 – today', sort: 2022.7,
+    transfer: { from: 'iran', to: 'russia', stage: 'Disputed' },
     title: 'Iranian drones for Russia’s war', evidence: 'disputed', covers: 'Whether Iran supplied drones for use in Ukraine.',
     claimant: 'Ukraine and the United States say Iran supplied attack drones. The research centre OSW reports the same, and says some production moved to Russia in 2023.',
     response: 'Iran has denied supplying drones for the war and says it is neutral.',
@@ -231,6 +245,7 @@ export const records = [
   },
   {
     id: 'cuba-russia-oil', between: ['cuba', 'russia'], type: 'money', date: 'March 2026', sort: 2026.2,
+    transfer: { from: 'russia', to: 'cuba', stage: 'Delivered' },
     title: 'A Russian oil cargo reaches Cuba', reportedBy: 'Al Jazeera',
     text: 'A Russian-flagged tanker delivered 730,000 barrels after three months of a US fuel blockade.',
     sources: [R.cubaTies],
@@ -250,6 +265,7 @@ export const records = [
   },
   {
     id: 'china-cuba-aid', between: ['china', 'cuba'], type: 'money', date: 'January 2026', sort: 2026.05,
+    transfer: { from: 'china', to: 'cuba', stage: 'Approved' },
     title: 'Aid during the fuel crisis', reportedBy: 'Al Jazeera. We found no record of how much has been delivered',
     text: 'China approved $80 million in aid and 60,000 tonnes of rice. Cuba has been part of the Belt and Road Initiative since 2018.',
     sources: [R.cubaTies],
@@ -262,6 +278,7 @@ export const records = [
   },
   {
     id: 'cuba-mexico-oil', between: ['cuba', 'mexico'], type: 'money', date: '27 January 2026', sort: 2026.07,
+    transfer: { from: 'mexico', to: 'cuba', stage: 'Paused' },
     title: 'Mexico pauses oil shipments', reportedBy: 'President Claudia Sheinbaum, at a news briefing',
     text: 'Mexico stopped oil deliveries at least temporarily. Sheinbaum called it a “sovereign decision” and said that it was not made under US pressure.',
     sources: [R.mexicoOil],
@@ -308,27 +325,81 @@ export const records = [
     sources: [R.poland],
   },
 
+  {
+    id: 'canada-ukraine-leopards', between: ['canada', 'ukraine'], type: 'security', also: 'arms', date: '26 January and 24 February 2023', sort: 2023.15,
+    transfer: { from: 'canada', to: 'ukraine', stage: 'Delivered' },
+    title: 'Eight Leopard 2A4 tanks from Canada', evidence: 'documented', covers: 'The two announcement dates, and that Canada lists the tanks as delivered.',
+    text: 'Canada announced the eight tanks on these two dates. Its list of military support shows them as delivered but gives no delivery date.',
+    sources: [R.canadaAid],
+  },
+  {
+    id: 'uk-ukraine-challengers', between: ['ukraine', 'united-kingdom'], type: 'security', also: 'arms', date: '16 January 2023', sort: 2023.04,
+    transfer: { from: 'united-kingdom', to: 'ukraine', stage: 'Pledged' },
+    title: 'UK pledges a squadron of Challenger 2 tanks', evidence: 'documented', covers: 'The pledge, not a delivery.',
+    text: 'The defence secretary announced the tanks in Parliament. The cited statement is a promise and does not show that they were delivered.',
+    sources: [R.ukTanks],
+  },
+  {
+    id: 'uk-ukraine-loan', between: ['ukraine', 'united-kingdom'], type: 'money', date: '7 March 2025', sort: 2025.18,
+    transfer: { from: 'united-kingdom', to: 'ukraine', stage: 'Disbursed' },
+    title: 'First £752 million of a UK loan for military equipment', evidence: 'documented', covers: 'That the UK government reported sending this instalment, not what was bought with it.',
+    text: 'The UK government said that it had sent the first instalment. It is a loan, not a grant.',
+    sources: [R.ukLoan],
+  },
+
+  /* Other arms transfers */
+  {
+    id: 'korea-poland-tanks', between: ['poland', 'south-korea'], type: 'security', also: 'arms', date: '6 December 2022', sort: 2022.93,
+    transfer: { from: 'south-korea', to: 'poland', stage: 'Delivered' },
+    title: 'First Korean tanks and howitzers reach Poland', evidence: 'documented', covers: 'The arrival of the first batch only.',
+    text: 'Poland’s defence ministry reported that a first batch of 10 K2 tanks and 24 K9 howitzers was unloaded in Poland.',
+    sources: [R.polandTanks],
+  },
+  {
+    id: 'france-india-rafales', between: ['france', 'india'], type: 'security', also: 'arms', date: 'Statement of 9 September 2020', sort: 2020.69,
+    transfer: { from: 'france', to: 'india', stage: 'Delivered' },
+    title: 'First five Rafale aircraft in India', evidence: 'documented', covers: 'That the first five had arrived by the date of the statement.',
+    text: 'India’s defence ministry said that the first five Rafales had arrived. The date given here is that of its statement, not the day they arrived.',
+    sources: [R.indiaRafale],
+  },
+  {
+    id: 'brazil-sweden-gripen', between: ['brazil', 'sweden'], type: 'security', also: 'arms', date: '24 October 2014', sort: 2014.81,
+    transfer: { from: 'sweden', to: 'brazil', stage: 'Contract signed' },
+    title: 'Brazil orders 36 Gripen fighters from Saab', evidence: 'documented', covers: 'The signing of the contract, not a delivery.',
+    text: 'The Brazilian Air Force signed a contract to buy 36 Gripen NG fighters from the Swedish company Saab, according to Brazil’s defence ministry. This is a company’s sale, not government aid. The cited statement does not show that any aircraft were delivered.',
+    sources: [R.brazilGripen],
+  },
+
+  /* Other aid */
+  {
+    id: 'japan-tanzania-grant', between: ['japan', 'tanzania'], type: 'money', date: '14 March 2025', sort: 2025.2,
+    transfer: { from: 'japan', to: 'tanzania', stage: 'Grant agreed' },
+    title: 'Japanese grant for maternal and child health', evidence: 'documented', covers: 'The exchange of notes and the amount listed, not a payment.',
+    text: 'The two governments exchanged notes on medical equipment for maternal and child health services. Japan lists the grant at ¥1.527 billion. The list does not show how much has been paid.',
+    sources: [R.japanGrants],
+  },
+
   /* The United States and others */
   {
-    id: 'japan-us-treaty', between: ['japan', 'united-states'], type: 'security', date: '19 January 1960', sort: 1960,
+    id: 'japan-us-treaty', between: ['japan', 'united-states'], type: 'security', also: 'alliance', date: '19 January 1960', sort: 1960,
     title: 'Mutual security treaty', evidence: 'documented', covers: 'The treaty text.',
     text: 'Each side treats an armed attack on territory under Japan’s administration as a danger to itself.',
     sources: [R.japan],
   },
   {
-    id: 'korea-us-treaty', between: ['south-korea', 'united-states'], type: 'security', date: '1 October 1953', sort: 1953.7,
+    id: 'korea-us-treaty', between: ['south-korea', 'united-states'], type: 'security', also: 'alliance', date: '1 October 1953', sort: 1953.7,
     title: 'Mutual defence treaty', evidence: 'documented', covers: 'The treaty text.',
     text: 'Each side agrees to act against an armed attack on the other in the Pacific area, following its own constitutional processes.',
     sources: [R.korea],
   },
   {
-    id: 'philippines-us-treaty', between: ['philippines', 'united-states'], type: 'security', date: '30 August 1951', sort: 1951.6,
+    id: 'philippines-us-treaty', between: ['philippines', 'united-states'], type: 'security', also: 'alliance', date: '30 August 1951', sort: 1951.6,
     title: 'Mutual defence treaty', evidence: 'documented', covers: 'The treaty text.',
     text: 'Each side agrees to act against an armed attack on the other in the Pacific area, following its own constitutional processes.',
     sources: [R.philippines],
   },
   {
-    id: 'australia-us-anzus', between: ['australia', 'united-states'], type: 'security', date: '1 September 1951', sort: 1951.7,
+    id: 'australia-us-anzus', between: ['australia', 'united-states'], type: 'security', also: 'alliance', date: '1 September 1951', sort: 1951.7,
     title: 'The ANZUS treaty', evidence: 'documented', covers: 'The treaty text.',
     text: 'Australia, New Zealand and the US each agreed to act against an armed attack on another in the Pacific area.',
     sources: [R.anzus],

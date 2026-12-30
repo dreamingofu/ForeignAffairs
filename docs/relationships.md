@@ -10,6 +10,7 @@ A desktop page at `relationships.html` that shows one country's ties with others
 | `relationships.html?country=cuba` | One country and its partners |
 | `relationships.html?country=cuba&with=iran` | Two countries, with every dated record |
 | `relationships.html?country=cuba&type=sanctions,money` | Only the chosen types |
+| `relationships.html?country=ukraine&type=arms` | Only arms transfers. `alliance` does the same for defence treaties. |
 
 Unknown partners and types are ignored. An unknown country is named on the start page. Country pages, shared histories and the directory link here with ordinary links.
 
@@ -22,18 +23,71 @@ Unknown partners and types are ignored. An unknown country is named on the start
 | Path | Holds |
 | --- | --- |
 | `src/relationships/records.js` | Researched records and their sources. Edit by hand. |
+| `src/relationships/shared.js` | Extra filters and transfer directions for entries of the shared histories. The entries stay in `src/countries/deep`. |
 | `src/relationships/organisations.js` | Member lists, each with its source and the date it was checked |
 | `src/relationships/lib.js` | Types, links, trade parsing, addresses and line shapes. No page elements. |
 | `src/relationships/views.js`, `map.js`, `main.js`, `relationships.css` | The page |
-| `test/relationships.test.js`, `test/relationships-views.test.js` | Rules for data, links, addresses and pages |
+| `test/relationships.test.js`, `test/relationships-transfers.test.js`, `test/relationships-views.test.js` | Rules for data, transfers, links, addresses and pages |
 
 The Cuba–Iran records come from `src/countries/deep/cuba-iran.js`. Any shared history added to `deep/index.js` appears here too, so remove records for the same pair from `records.js` when you add one.
+
+## Types and filters
+
+A record has one `type`. It may also have a narrower one in `also`, and then both filters find it.
+
+| Records | `type` | `also` |
+| --- | --- | --- |
+| Arms transfers | `security` | `arms` |
+| Mutual defence treaties of the United States with Japan, South Korea, the Philippines and Australia | `security` | `alliance` |
+| The 1965 war, Kargil in 1999 and Zhenbao Island in 1969, from shared histories | `security` | `conflict` |
+
+Older addresses with `type=security` therefore still find everything they found before. The world map's defence layer reads `type`, so it keeps these records too.
+
+`lib.js` gives each record a `types` list, narrowest first. Three rules follow from it:
+
+- `shownType(record, chosen)` is the one type a record is shown and drawn as, or `null` when the filter hides it. Use it instead of comparing `record.type` with the filter.
+- `link.types` lists the lines to draw. A record adds one line, even when two filters find it.
+- `link.filters` lists every filter that finds something. Use it for the counts in the key.
+
+`visibleLinks` accepts links and also the result of `pairBetween`.
+
+## Transfers
+
+A record may have `transfer: { from, to, stage }`. The direction is always written out, because the order in `between` means nothing.
+
+| Stage | Means |
+| --- | --- |
+| Pledged, Approved, Committed, Credit agreed, Grant agreed, Contract signed | Promised or agreed. The record does not show that it arrived. |
+| Disbursed | The giver says that it sent the money |
+| Delivered | A cited source says that the goods arrived or were delivered |
+| Paused | The giver stopped, at least for a time |
+| Alleged, Disputed | The evidence label of the record. Both sides are shown with it. |
+
+- A stage describes the cited sources. It is not a current status, and a pledge may have been delivered since.
+- US military aid to Ukraine is a commitment that covers services as well as weapons, so it is found under `security` and not under `arms`.
+- The UK loan of 2025 is for military equipment, but it is money, so it is found under `money`.
+- Soviet support for Cuba has no transfer, because the Soviet Union was not Russia. Venezuelan oil for Cuban doctors has none, because it went both ways.
+- `alliance` holds only the four treaties above. Security agreements without a promise to act against an attack stay under `security`. NATO and other bodies are listed as organisations.
+
+Seven records were added from primary sources. They are examples and not a list of all transfers.
+
+| Record | Limit |
+| --- | --- |
+| Canadian Leopard tanks for Ukraine | Listed as delivered, without a delivery date |
+| British Challenger tanks for Ukraine | A pledge only |
+| British loan instalment for Ukraine | Reported as sent. A loan, not a grant. |
+| First Korean tanks and howitzers in Poland | The first batch only |
+| First French Rafales in India | Dated by the ministry's statement, not by the arrival |
+| Swedish Gripen fighters for Brazil | A contract with the company Saab, not aid and not a delivery |
+| Japanese health grant for Tanzania | The amount agreed, not the amount paid |
+
+`from` and `to` are places, so a company's sale is listed under its country. The text of the record names the company.
 
 ## What each layer can and cannot say
 
 | Layer | Source | Limits |
 | --- | --- | --- |
-| Dated records | Cited on each entry | Centred on Cuba, Iran, Ukraine and the United States. Selective even there. |
+| Dated records | Cited on each entry | Centred on Cuba, Iran, Ukraine and the United States, with a few transfers elsewhere. Selective even there. |
 | Top trade partners | Archived CIA World Factbook, closed 4 February 2026 | Rounded shares, mostly for 2023. Top partners only, as each country's page listed them. |
 | Organisations | The body's own list, or a foreign ministry or the EU where that list could not be opened | 19 regional and political bodies. Suspended members may be included. |
 

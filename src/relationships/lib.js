@@ -3,6 +3,7 @@ import { pairs } from '../countries/deep/index.js';
 import { fold } from '../countries/match.js';
 import { organisations } from './organisations.js';
 import { records } from './records.js';
+import { sharedDetails } from './shared.js';
 
 /** Relationship types in the order they are listed and drawn. `dataset` marks archived figures, not researched records. */
 export const TYPES = {
@@ -10,6 +11,8 @@ export const TYPES = {
   conflict: { label: 'War and armed action', color: '#c4141a' },
   sanctions: { label: 'Sanctions', color: '#8a4a00', dash: '7 6' },
   security: { label: 'Defence and security', color: '#5b2a86' },
+  arms: { label: 'Arms transfers', color: '#6b6a00' },
+  alliance: { label: 'Defence treaties', color: '#7d4fc0' },
   cooperation: { label: 'Treaties and cooperation', color: '#0b6b4f' },
   money: { label: 'Money, aid and energy', color: '#a3246f' },
   trade: { label: 'Top trade partners', color: '#33404e', dash: '2 6', dataset: true },
@@ -19,6 +22,12 @@ export const TYPES = {
 
 export const partnerOf = (record, slug) => record.between.find((s) => s !== slug);
 
+/** Every filter that finds a record, narrowest first. */
+const withTypes = (record) => ({ ...record, types: record.also ? [record.also, record.type] : [record.type] });
+
+/** The one type a record is shown and drawn as under the chosen filters, or null when they hide it. */
+export const shownType = (record, chosen = []) => record.types.find((t) => !chosen.length || chosen.includes(t)) ?? null;
+
 const FROM_TOPIC = { Politics: 'diplomatic', Security: 'security', Science: 'cooperation', Money: 'money' };
 
 /** Shared histories already written for Country Intelligence, seen from one side. */
@@ -27,7 +36,7 @@ function sharedRecords(slug) {
     const other = pair.slugs.find((s) => s !== slug);
     return pair.timeline.map((e) => ({
       ...e, id: `${pair.key}/${e.id}`, between: pair.slugs, type: FROM_TOPIC[e.topics[0]] ?? 'cooperation',
-      href: `countries.html#/${slug}/${other}/${e.id}`,
+      href: `countries.html#/${slug}/${other}/${e.id}`, ...sharedDetails[`${pair.key}/${e.id}`],
     }));
   });
 }
@@ -91,18 +100,22 @@ export const organisationsFor = (slug, other = slug) => organisations.filter((o)
 
 /* ---------- Links ---------- */
 
-const typesOf = (link) => Object.keys(TYPES).filter((t) => (t === 'trade' ? link.trade.length : link.records.some((r) => r.type === t)));
+const inOrder = (link, has) => Object.keys(TYPES).filter((t) => (t === 'trade' ? link.trade.length || link.named?.length : link.records.some((r) => has(r, t))));
+/** Lines to draw. Each record counts once, so one that answers to two filters is still one line. */
+const typesOf = (link, chosen) => inOrder(link, (r, t) => shownType(r, chosen) === t);
+/** Filters that find something here. A record may answer to more than one. */
+const filtersOf = (link) => inOrder(link, (r, t) => r.types.includes(t));
 
 /** One entry per partner: researched partners first, then archived trade partners by share. */
 export function linksFor(slug, { directory, profiles }) {
   const found = new Map();
   const at = (other) => found.get(other) ?? found.set(other, { slug: other, records: [], trade: [] }).get(other);
-  for (const r of [...records.filter((x) => x.between.includes(slug)), ...sharedRecords(slug)]) at(partnerOf(r, slug)).records.push(r);
+  for (const r of [...records.filter((x) => x.between.includes(slug)), ...sharedRecords(slug)]) at(partnerOf(r, slug)).records.push(withTypes(r));
   for (const t of tradeFor(slug, { directory, profiles }).own) if (t.slug) at(t.slug).trade.push(t);
   const top = (link) => Math.max(0, ...link.trade.map((t) => t.share ?? 0));
   return [...found.values()].map((link) => ({
     ...link, name: directory.find((c) => c.slug === link.slug).name,
-    records: link.records.toSorted((a, b) => b.sort - a.sort), types: typesOf(link),
+    records: link.records.toSorted((a, b) => b.sort - a.sort), types: typesOf(link), filters: filtersOf(link),
   })).sort((a, b) => (b.records.length > 0) - (a.records.length > 0) || b.records.length - a.records.length || top(b) - top(a) || a.name.localeCompare(b.name));
 }
 
@@ -110,20 +123,17 @@ export function linksFor(slug, { directory, profiles }) {
 export function pairBetween(slug, other, { directory, profiles }) {
   const link = linksFor(slug, { directory, profiles }).find((l) => l.slug === other);
   const named = tradeFor(slug, { directory, profiles }).named.filter((t) => t.slug === other);
-  const types = link?.types ?? [];
-  return {
-    slug: other, name: directory.find((c) => c.slug === other).name, records: link?.records ?? [], trade: link?.trade ?? [], named,
-    types: named.length && !types.includes('trade') ? [...types, 'trade'] : types,
-    organisations: organisationsFor(slug, other),
-  };
+  const pair = { slug: other, name: directory.find((c) => c.slug === other).name, records: link?.records ?? [], trade: link?.trade ?? [], named };
+  return { ...pair, types: typesOf(pair), filters: filtersOf(pair), organisations: organisationsFor(slug, other) };
 }
 
-/** Links cut down to the chosen types. No choice means every type. */
+/** Links, or pairs from `pairBetween`, cut down to the chosen types. No choice means every type. */
 export function visibleLinks(links, chosen) {
   if (!chosen.length) return links;
   return links.map((link) => {
-    const kept = { ...link, records: link.records.filter((r) => chosen.includes(r.type)), trade: chosen.includes('trade') ? link.trade : [] };
-    return { ...kept, types: typesOf(kept) };
+    const trade = chosen.includes('trade');
+    const kept = { ...link, records: link.records.filter((r) => shownType(r, chosen)), trade: trade ? link.trade : [], ...(link.named && { named: trade ? link.named : [] }) };
+    return { ...kept, types: typesOf(kept, chosen) };
   }).filter((link) => link.types.length);
 }
 
