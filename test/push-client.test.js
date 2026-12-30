@@ -8,6 +8,7 @@ import {
   PUSH_STORAGE_KEY,
   base64UrlToBytes,
   buildPushPayload,
+  cancelPendingPushTestAlerts,
   checkPushAvailability,
   generateToken,
   isValidTime,
@@ -18,6 +19,7 @@ import {
   removePushDevice,
   retryPendingPush,
   savePushPreference,
+  sendPushTestAlert,
   subscribePushConfig,
   syncPushIfActive,
   writePushConfig,
@@ -176,6 +178,352 @@ test('checkPushAvailability reports offline, unsupported, disabled and enabled s
   });
   assert.equal(enabled.available, true);
   assert.equal(enabled.publicKey, pubKey);
+});
+
+test('manual test alert posts only to the current opted-in device with a one-use random id', async () => {
+  const storage = fakeStorage();
+  const token = generateToken(webcrypto);
+  writePushConfig({ token, breaking: true, daily: true, syncedAt: 1234 }, storage);
+  const listeners = new Map();
+  const serviceWorker = {
+    async getRegistration() { return { pushManager: { async getSubscription() { return sampleSub; } } }; },
+    addEventListener(type, listener) { listeners.set(type, listener); },
+    removeEventListener(type, listener) { if (listeners.get(type) === listener) listeners.delete(type); },
+  };
+  const requests = [];
+  const confirmations = [];
+  const cryptoObj = {
+    getRandomValues(bytes) {
+      bytes.set(Array.from({ length: bytes.length }, (_, i) => i));
+      return bytes;
+    },
+  };
+  const result = await sendPushTestAlert({
+    prefs: { countries: [], subjects: [], paused: false },
+    storage,
+    navigatorObj: { onLine: true, serviceWorker },
+    NotificationCtor: { permission: 'granted' },
+    fetchFn: async (url, init) => {
+      requests.push({ url, init });
+      return { status: 202, ok: true, headers: { get() { return null; } } };
+    },
+    cryptoObj,
+    ackTimeoutMs: 25,
+    onAcknowledged: (id) => confirmations.push(id),
+  });
+  assert.equal(result.accepted, true);
+  assert.equal(result.acknowledged, false);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, '/api/push/test');
+  assert.equal(requests[0].init.method, 'POST');
+  assert.equal(requests[0].init.mode, 'same-origin');
+  assert.equal(requests[0].init.credentials, 'same-origin');
+  assert.equal(Object.hasOwn(requests[0].init, 'body'), false);
+  assert.equal(requests[0].init.headers.Authorization, `Bearer ${token}`);
+  assert.equal(requests[0].init.headers['X-Meridian-Test'], '000102030405060708090a0b0c0d0e0f');
+
+  // A late acknowledgement updates the outcome once and releases its listener.
+  listeners.get('message')({ data: { type: 'meridian-test-shown', id: '000102030405060708090a0b0c0d0e0f' } });
+  listeners.get('message')?.({ data: { type: 'meridian-test-shown', id: '000102030405060708090a0b0c0d0e0f' } });
+  assert.deepEqual(confirmations, ['000102030405060708090a0b0c0d0e0f']);
+  assert.equal(listeners.has('message'), false);
+});
+
+test('accepted test without a browser receipt reports the receipt timeout', async () => {
+  const storage = fakeStorage();
+  writePushConfig({ token: generateToken(webcrypto), breaking: true, syncedAt: 1234 }, storage);
+  let timedOut = false;
+  const result = await sendPushTestAlert({
+    prefs: { countries: [], subjects: [], paused: false },
+    storage,
+    navigatorObj: {
+      onLine: true,
+      serviceWorker: {
+        async getRegistration() { return { pushManager: { async getSubscription() { return sampleSub; } } }; },
+        addEventListener() {},
+        removeEventListener() {},
+      },
+    },
+    NotificationCtor: { permission: 'granted' },
+    cryptoObj: webcrypto,
+    fetchFn: async () => ({ status: 202, ok: true, headers: { get() { return null; } } }),
+    ackTimeoutMs: 5,
+    onAcknowledgementTimeout: () => { timedOut = true; },
+  });
+  assert.equal(result.accepted, true);
+  assert.equal(result.acknowledged, false);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(timedOut, true);
+});
+
+test('settings changes can cancel pending acknowledgements so stale tests stay quiet', async () => {
+  const storage = fakeStorage();
+  writePushConfig({ token: generateToken(webcrypto), breaking: true, syncedAt: 1234 }, storage);
+  const listeners = new Map();
+  let acknowledged = false;
+  const serviceWorker = {
+    async getRegistration() { return { pushManager: { async getSubscription() { return sampleSub; } } }; },
+    addEventListener(type, listener) { listeners.set(type, listener); },
+    removeEventListener(type, listener) { if (listeners.get(type) === listener) listeners.delete(type); },
+  };
+  await sendPushTestAlert({
+    prefs: { countries: [], subjects: [], paused: false },
+    storage,
+    navigatorObj: { onLine: true, serviceWorker },
+    NotificationCtor: { permission: 'granted' },
+    cryptoObj: { getRandomValues(bytes) { bytes.fill(3); return bytes; } },
+    fetchFn: async () => ({ status: 202, ok: true, headers: { get() { return null; } } }),
+    ackTimeoutMs: 500,
+    onAcknowledged: () => { acknowledged = true; },
+  });
+  assert.equal(listeners.has('message'), true);
+  cancelPendingPushTestAlerts();
+  assert.equal(listeners.has('message'), false);
+  assert.equal(acknowledged, false);
+});
+
+test('manual test alert acknowledges a service-worker display before the HTTP response', async () => {
+  const storage = fakeStorage();
+  writePushConfig({ token: generateToken(webcrypto), breaking: true, syncedAt: 1234 }, storage);
+  let listener;
+  const serviceWorker = {
+    async getRegistration() { return { pushManager: { async getSubscription() { return sampleSub; } } }; },
+    addEventListener(_type, fn) { listener = fn; },
+    removeEventListener() { listener = null; },
+  };
+  let releaseResponse;
+  const responseGate = new Promise((resolve) => { releaseResponse = resolve; });
+  let acknowledged = false;
+  const request = sendPushTestAlert({
+    prefs: { countries: [], subjects: [], paused: false },
+    storage,
+    navigatorObj: { onLine: true, serviceWorker },
+    NotificationCtor: { permission: 'granted' },
+    cryptoObj: { getRandomValues(bytes) { bytes.fill(9); return bytes; } },
+    fetchFn: async () => {
+      listener({ data: { type: 'meridian-test-shown', id: '09'.repeat(16) } });
+      await responseGate;
+      return { status: 202, ok: true, headers: { get() { return null; } } };
+    },
+    ackTimeoutMs: 25,
+    onAcknowledged: () => { acknowledged = true; },
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(acknowledged, true);
+  releaseResponse();
+  const result = await request;
+  assert.equal(result.accepted, true);
+  assert.equal(result.acknowledged, true);
+});
+
+test('a browser display receipt is retained when the provider response fails', async () => {
+  const storage = fakeStorage();
+  writePushConfig({ token: generateToken(webcrypto), daily: true, syncedAt: 1234 }, storage);
+  let listener;
+  const serviceWorker = {
+    async getRegistration() { return { pushManager: { async getSubscription() { return sampleSub; } } }; },
+    addEventListener(_type, fn) { listener = fn; },
+    removeEventListener() { listener = null; },
+  };
+  const result = await sendPushTestAlert({
+    prefs: { countries: [], subjects: [], paused: false },
+    storage,
+    navigatorObj: { onLine: true, serviceWorker },
+    NotificationCtor: { permission: 'granted' },
+    cryptoObj: { getRandomValues(bytes) { bytes.fill(5); return bytes; } },
+    fetchFn: async () => {
+      listener({ data: { type: 'meridian-test-shown', id: '05'.repeat(16) } });
+      return { status: 503, ok: false, headers: { get() { return null; } } };
+    },
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.acknowledged, true);
+  assert.match(result.message, /temporarily unavailable/i);
+});
+
+test('manual test alert updates an existing registration and waits for the updated worker without resubscribing', async () => {
+  const storage = fakeStorage();
+  writePushConfig({ token: generateToken(webcrypto), daily: true, syncedAt: 1234 }, storage);
+  let activationListener;
+  let updates = 0;
+  let subscribeCalls = 0;
+  const installing = {
+    state: 'installing',
+    addEventListener(_type, fn) { activationListener = fn; },
+    removeEventListener() { activationListener = null; },
+  };
+  const registration = {
+    active: { state: 'activated' },
+    installing: null,
+    async update() { updates += 1; registration.installing = installing; },
+    pushManager: {
+      async getSubscription() { return sampleSub; },
+      async subscribe() { subscribeCalls += 1; return sampleSub; },
+    },
+  };
+  const serviceWorker = {
+    async getRegistration() { return registration; },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const promise = sendPushTestAlert({
+    prefs: { countries: [], subjects: [], paused: false },
+    storage,
+    navigatorObj: { onLine: true, serviceWorker },
+    NotificationCtor: { permission: 'granted', requestPermission() { throw new Error('must not prompt'); } },
+    cryptoObj: webcrypto,
+    fetchFn: async () => ({ status: 202, ok: true, headers: { get() { return null; } } }),
+    ackTimeoutMs: 1,
+    workerUpdateTimeoutMs: 50,
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(updates, 1);
+  assert.equal(typeof activationListener, 'function');
+  installing.state = 'activated';
+  activationListener();
+  const result = await promise;
+  assert.equal(result.accepted, true);
+  assert.equal(subscribeCalls, 0);
+});
+
+test('hung test HTTP requests time out and release the push mutation queue', async () => {
+  const storage = fakeStorage();
+  const token = generateToken(webcrypto);
+  writePushConfig({ token, daily: true, syncedAt: 1234 }, storage);
+  const navigatorObj = {
+    onLine: true,
+    serviceWorker: {
+      async getRegistration() { return { pushManager: { async getSubscription() { return sampleSub; } } }; },
+      addEventListener() {},
+      removeEventListener() {},
+    },
+  };
+  const timedOut = await sendPushTestAlert({
+    prefs: { countries: [], subjects: [], paused: false },
+    storage,
+    navigatorObj,
+    NotificationCtor: { permission: 'granted' },
+    cryptoObj: webcrypto,
+    fetchFn: async (_url, init) => {
+      assert.ok(init.signal);
+      return new Promise(() => {});
+    },
+    requestTimeoutMs: 5,
+    ackTimeoutMs: 1,
+  });
+  assert.equal(timedOut.ok, false);
+  assert.match(timedOut.message, /timed out/i);
+
+  const removed = await removePushDevice({
+    storage,
+    navigatorObj,
+    fetchFn: async (_url, init) => ({ status: 204, ok: true, headers: { get() { return null; } } }),
+  });
+  assert.equal(removed.ok, true);
+});
+
+test('manual test alert gives explicit unavailable reasons and never posts unless ready', async () => {
+  const token = generateToken(webcrypto);
+  const baseConfig = { token, breaking: true, syncedAt: 1234 };
+  const base = {
+    prefs: { countries: [], subjects: [], paused: false },
+    navigatorObj: { onLine: true, serviceWorker: { async getRegistration() { return { pushManager: { async getSubscription() { return sampleSub; } } }; } } },
+    NotificationCtor: { permission: 'granted' },
+    fetchFn: async () => { throw new Error('must not send'); },
+    cryptoObj: webcrypto,
+  };
+  for (const [config, prefs, notification, message] of [
+    [{ ...baseConfig, pendingSync: true }, base.prefs, base.NotificationCtor, /settings must finish syncing/i],
+    [{ ...baseConfig, syncedAt: null }, base.prefs, base.NotificationCtor, /settings must finish syncing/i],
+    [baseConfig, { ...base.prefs, paused: true }, base.NotificationCtor, /unpause/i],
+    [baseConfig, base.prefs, { permission: 'default' }, /allow notifications/i],
+    [{ ...baseConfig, breaking: false, daily: false }, base.prefs, base.NotificationCtor, /not opted in/i],
+  ]) {
+    const storage = fakeStorage();
+    writePushConfig(config, storage);
+    const result = await sendPushTestAlert({ ...base, prefs, NotificationCtor: notification, storage });
+    assert.equal(result.ok, false);
+    assert.match(result.message, message);
+  }
+  const pausedStorage = fakeStorage();
+  writePushConfig(baseConfig, pausedStorage);
+  pausedStorage.setItem('meridian.watch.v1', JSON.stringify({
+    countries: [],
+    subjects: [],
+    level: 'high',
+    paused: true,
+    desktop: false,
+  }));
+  const currentPaused = await sendPushTestAlert({
+    ...base,
+    prefs: { ...base.prefs, paused: false },
+    getPrefs: () => base.prefs,
+    storage: pausedStorage,
+  });
+  assert.equal(currentPaused.ok, false);
+  assert.match(currentPaused.message, /unpause/i);
+});
+
+test('manual test alert maps server errors and preserves Retry-After cooldown details', async () => {
+  const outcomes = [
+    [401, /device key was not accepted/i],
+    [403, /correct origin/i],
+    [404, /device registration was not found/i],
+    [409, /watchlist is paused/i],
+    [410, /device registration has expired/i],
+    [502, /temporarily unavailable/i],
+    [503, /temporarily unavailable/i],
+  ];
+  for (const [status, expected] of outcomes) {
+    const storage = fakeStorage();
+    writePushConfig({ token: generateToken(webcrypto), daily: true, syncedAt: 1234 }, storage);
+    const result = await sendPushTestAlert({
+      prefs: { countries: [], subjects: [], paused: false },
+      storage,
+      navigatorObj: { onLine: true, serviceWorker: { async getRegistration() { return { pushManager: { async getSubscription() { return sampleSub; } } }; }, addEventListener() {}, removeEventListener() {} } },
+      NotificationCtor: { permission: 'granted' },
+      cryptoObj: webcrypto,
+      fetchFn: async () => ({ status, ok: false, headers: { get() { return null; } } }),
+      ackTimeoutMs: 1,
+    });
+    assert.equal(result.ok, false);
+    assert.match(result.message, expected);
+  }
+  const storage = fakeStorage();
+  writePushConfig({ token: generateToken(webcrypto), daily: true, syncedAt: 1234 }, storage);
+  const limited = await sendPushTestAlert({
+    prefs: { countries: [], subjects: [], paused: false },
+    storage,
+    navigatorObj: { onLine: true, serviceWorker: { async getRegistration() { return { pushManager: { async getSubscription() { return sampleSub; } } }; }, addEventListener() {}, removeEventListener() {} } },
+    NotificationCtor: { permission: 'granted' },
+    cryptoObj: webcrypto,
+    fetchFn: async () => ({ status: 429, ok: false, headers: { get(name) { return name === 'Retry-After' ? '60' : null; } } }),
+    ackTimeoutMs: 1,
+  });
+  assert.equal(limited.retryAfter, '60');
+  assert.match(limited.message, /try again in 60 seconds/i);
+});
+
+test('manual test alert reports an expired browser subscription without contacting the server', async () => {
+  const storage = fakeStorage();
+  writePushConfig({ token: generateToken(webcrypto), daily: true, syncedAt: 1234 }, storage);
+  const result = await sendPushTestAlert({
+    prefs: { countries: [], subjects: [], paused: false },
+    storage,
+    navigatorObj: {
+      onLine: true,
+      serviceWorker: {
+        async getRegistration() { return { pushManager: { async getSubscription() { return null; } } }; },
+        addEventListener() {},
+        removeEventListener() {},
+      },
+    },
+    NotificationCtor: { permission: 'granted' },
+    cryptoObj: webcrypto,
+    fetchFn: async () => { throw new Error('must not send'); },
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.message, /subscription is unavailable/i);
 });
 
 test('savePushPreference sends PUT on opt-in and DELETE with no body when both flags are false', async () => {
@@ -589,21 +937,29 @@ test('service worker handles push and safe same-origin click navigation with no 
   const opened = [];
   const focused = [];
   const navigated = [];
+  const workerMessages = [];
+  let notificationGate = null;
+  let releaseNotification;
+  const sameOriginClient = {
+    url: 'https://meridian.local/?mode=live#/',
+    focus: async () => { focused.push(true); },
+    navigate: async (url) => { navigated.push(url); },
+    postMessage: (message) => workerMessages.push(message),
+  };
 
   const self = {
     location: { origin: 'https://meridian.local' },
     skipWaiting() {},
     clients: {
       claim: async () => {},
-      matchAll: async () => [{
-        url: 'https://meridian.local/?mode=live#/',
-        focus: async () => { focused.push(true); },
-        navigate: async (url) => { navigated.push(url); },
-      }],
+      matchAll: async () => [sameOriginClient, { url: 'https://other.example/' , postMessage: (message) => workerMessages.push(message) }],
       openWindow: async (url) => { opened.push(url); },
     },
     registration: {
-      showNotification: async (title, opts) => { shown.push({ title, ...opts }); },
+      showNotification: async (title, opts) => {
+        shown.push({ title, ...opts });
+        if (notificationGate) await notificationGate;
+      },
     },
     addEventListener(type, fn) { handlers.set(type, fn); },
   };
@@ -632,6 +988,24 @@ test('service worker handles push and safe same-origin click navigation with no 
   });
   await pending;
   assert.equal(shown[1].data.url, 'https://meridian.local/?mode=live#/daily/1735516800000');
+
+  notificationGate = new Promise((resolve) => { releaseNotification = resolve; });
+  handlers.get('push')({
+    data: { json: () => ({ title: 'Meridian test alert', body: 'This is a test alert.', url: '/?mode=live#/watchlist', tag: `meridian-test-${'a'.repeat(32)}` }) },
+    waitUntil,
+  });
+  assert.equal(workerMessages.length, 0, 'the worker acknowledges only after notification display resolves');
+  releaseNotification();
+  await pending;
+  notificationGate = null;
+  assert.deepEqual(JSON.parse(JSON.stringify(workerMessages)), [{ type: 'meridian-test-shown', id: 'a'.repeat(32) }]);
+
+  handlers.get('push')({
+    data: { json: () => ({ title: 'Meridian test alert', body: 'This is a test alert.', url: '/?mode=live#/watchlist', tag: 'meridian-test-invalid' }) },
+    waitUntil,
+  });
+  await pending;
+  assert.equal(workerMessages.length, 1, 'malformed test tags never produce acknowledgements');
 
   let closed = false;
   handlers.get('notificationclick')({

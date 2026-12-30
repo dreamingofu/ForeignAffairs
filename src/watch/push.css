@@ -53,6 +53,30 @@
 .watch-push-status.is-error {
   color: #9e1116;
 }
+.watch-push-test {
+  margin-top: 10px;
+}
+.watch-push-test-button {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid #8a95a1;
+  border-radius: 6px;
+  background: #fff;
+  color: var(--navy);
+  font: 600 13px/1 var(--ui);
+}
+.watch-push-test-button:hover:not(:disabled) {
+  background: #edf2f6;
+}
+.watch-push-test-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.68;
+}
+.watch-push-test-hint {
+  margin: 7px 0 0;
+  font: 400 12px/1.4 var(--ui);
+  color: var(--soft);
+}
 .watch-push-actions {
   display: flex;
   flex-wrap: wrap;

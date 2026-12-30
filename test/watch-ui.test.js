@@ -38,6 +38,7 @@ import {
   renderDesktopControl,
   renderDialogShell,
   renderMatchesSlot,
+  renderPushControls,
   renderToastCard,
   watchHeaderButton,
 } from '../src/watch/views.js';
@@ -505,10 +506,86 @@ test('watch UI skips engine advance and memory writes when no rules are set', ()
   assert.doesNotMatch(uiSource, /server push/i);
 });
 
+test('push test control appears only for opted-in devices and reports unavailable, sending and success states', () => {
+  const base = {
+    pushConfig: { token: 'x'.repeat(43), breaking: true, daily: false, syncedAt: 1234, pendingSync: false, pendingDelete: false },
+    pushAvailability: { available: true, reason: 'ready', message: '' },
+    prefs: { ...defaultPrefs(), countries: [], subjects: [] },
+    permission: 'granted',
+  };
+  const available = String(renderPushControls({ ...base, pushBusy: false, pushTestBusy: false }));
+  assert.match(available, /data-watch-action="push-test"/);
+  assert.doesNotMatch(available, /disabled[^>]*data-watch-action="push-test"/);
+  assert.match(available, /Sends one generic alert to this device/);
+
+  const paused = String(renderPushControls({
+    ...base,
+    prefs: { ...base.prefs, paused: true },
+    pushBusy: false,
+    pushTestBusy: false,
+  }));
+  assert.match(paused, /data-watch-action="push-test"[^>]*disabled/);
+  assert.match(paused, /Unpause the watchlist to test background delivery/);
+  assert.match(String(renderPushControls({
+    ...base,
+    pushConfig: { ...base.pushConfig, pendingSync: true },
+    prefs: { ...base.prefs, paused: true },
+    pushBusy: false,
+    pushTestBusy: false,
+  })), /Unpause the watchlist to test background delivery/);
+
+  const unsynced = String(renderPushControls({
+    ...base,
+    pushConfig: { ...base.pushConfig, pendingSync: true },
+    pushBusy: false,
+    pushTestBusy: false,
+  }));
+  assert.match(unsynced, /settings must finish syncing before a test can be sent/i);
+
+  const sending = String(renderPushControls({
+    ...base,
+    pushBusy: false,
+    pushTestBusy: true,
+    pushTestStatus: { message: 'Sending test alert.', error: false },
+  }));
+  assert.match(sending, /Sending test alert/);
+  assert.match(sending, /aria-live="polite"/);
+  assert.match(sending, /disabled/);
+
+  const accepted = String(renderPushControls({
+    ...base,
+    pushBusy: false,
+    pushTestBusy: false,
+    pushTestStatus: { message: 'Push service accepted the test. Browser display unconfirmed.', error: false },
+  }));
+  assert.match(accepted, /Push service accepted the test\. Browser display unconfirmed\./);
+  assert.match(accepted, /role="status"/);
+  const cooldown = String(renderPushControls({
+    ...base,
+    pushBusy: false,
+    pushTestBusy: false,
+    pushTestStatus: { message: 'The test alert is on cooldown. Try again in 60 seconds.', error: true },
+  }));
+  assert.match(cooldown, /is-error/);
+  assert.match(cooldown, /Try again in 60 seconds/);
+
+  const optedOut = String(renderPushControls({
+    ...base,
+    pushConfig: { ...base.pushConfig, breaking: false },
+    pushBusy: false,
+    pushTestBusy: false,
+  }));
+  assert.doesNotMatch(optedOut, /data-watch-action="push-test"/);
+});
+
 test('README Watchlist section avoids colons introducing examples or list labels', () => {
   const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
   const section = readme.slice(readme.indexOf('## Watchlist'), readme.indexOf('## Country Intelligence'));
   assert.ok(section.includes('India and Sanctions'));
+  assert.match(section, /Send test alert/);
+  assert.match(section, /Status separates push-service acceptance from browser confirmation/i);
+  assert.match(section, /not that you saw it/i);
+  assert.match(section, /Automated tests never send alerts/i);
   assert.doesNotMatch(section, /\*\*[^*]+\*\*:/);
   assert.doesNotMatch(section, /:\s/);
 });
@@ -539,6 +616,8 @@ test('watch UI imports exact engine contract, rebaselines on prefs change and sy
   // Retries pending push sync/delete on online event and subscribes cross-tab push config.
   assert.match(uiSource, /retryPendingPush/);
   assert.match(uiSource, /subscribePushConfig/);
+  assert.match(uiSource, /cancelPendingPushTestAlerts/);
+  assert.match(uiSource, /onAcknowledgementTimeout/);
 });
 
 test('withStaleSources marks only items from stale sources without mutating originals', () => {

@@ -6,11 +6,13 @@ import { advance, matches } from './engine.js';
 import { normalizePrefs, readPrefs, subscribePrefs, writePrefs } from './prefs.js';
 import {
   checkPushAvailability,
+  cancelPendingPushTestAlerts,
   isValidTime,
   readPushConfig,
   removePushDevice,
   retryPendingPush,
   savePushPreference,
+  sendPushTestAlert,
   subscribePushConfig,
   syncPushIfActive,
 } from './push-client.js';
@@ -71,6 +73,9 @@ export function createWatch({
   let pushAvailability = { available: false, reason: 'checking', publicKey: null, message: 'Checking background alert availability.' };
   let pushStatus = null;
   let pushBusy = false;
+  let pushTestStatus = null;
+  let pushTestBusy = false;
+  let pushTestRevision = 0;
   let memory = readMemory();
   let mode = 'demo';
   let liveLoaded = false;
@@ -111,20 +116,43 @@ export function createWatch({
       pushAvailability,
       pushStatus,
       pushBusy,
+      pushTestStatus,
+      pushTestBusy,
     };
+  }
+
+  function pushControlProps() {
+    return {
+      pushConfig,
+      pushAvailability,
+      pushStatus,
+      pushBusy,
+      pushTestStatus,
+      pushTestBusy,
+      permission: desktopStatus(),
+      prefs,
+    };
+  }
+
+  function clearPushTestFeedback() {
+    pushTestRevision += 1;
+    pushTestBusy = false;
+    pushTestStatus = null;
+    cancelPendingPushTestAlerts();
   }
 
   async function refreshPushAvailability() {
     const result = await checkPushAvailability();
     pushAvailability = result;
-    updateSlot('push', renderPushControls({ pushConfig, pushAvailability, pushStatus, pushBusy, prefs }));
+    updateSlot('push', renderPushControls(pushControlProps()));
   }
 
   async function applyPushUpdate(nextConfig) {
-    if (pushBusy) return;
+    if (pushBusy || pushTestBusy) return;
+    clearPushTestFeedback();
     pushBusy = true;
     pushStatus = { message: 'Saving background alert settings.', error: false };
-    updateSlot('push', renderPushControls({ pushConfig, pushAvailability, pushStatus, pushBusy, prefs }));
+    updateSlot('push', renderPushControls(pushControlProps()));
     const res = await savePushPreference({
       prefs,
       nextConfig,
@@ -133,8 +161,72 @@ export function createWatch({
     pushConfig = res.config;
     pushBusy = false;
     pushStatus = { message: res.message, error: !res.ok };
-    updateSlot('push', renderPushControls({ pushConfig, pushAvailability, pushStatus, pushBusy, prefs }));
+    updateSlot('push', renderPushControls(pushControlProps()));
     onAnnounce(res.message);
+  }
+
+  async function runPushTestAlert() {
+    if (pushBusy || pushTestBusy) return;
+    clearPushTestFeedback();
+    const attempt = pushTestRevision;
+    pushTestBusy = true;
+    pushTestStatus = { message: 'Sending test alert to this device.', error: false };
+    updateSlot('push', renderPushControls(pushControlProps()));
+    let responseReceived = false;
+    let outcome = null;
+    let acknowledgementTimedOut = false;
+    let result;
+    try {
+      result = await sendPushTestAlert({
+        prefs,
+        getPrefs: () => prefs,
+        onAcknowledged: () => {
+          if (attempt !== pushTestRevision) return;
+          const message = !responseReceived
+            ? 'Browser confirmed the test notification. Check your desktop or Notification Center. Waiting for the push service response.'
+            : outcome?.accepted
+              ? 'Push service accepted the test. Browser confirmed the notification. Check your desktop or Notification Center.'
+              : `Browser confirmed the test notification. Check your desktop or Notification Center. Push service did not confirm acceptance: ${outcome?.message ?? ''}`;
+          pushTestStatus = { message, error: Boolean(responseReceived && !outcome?.accepted) };
+          updateSlot('push', renderPushControls(pushControlProps()));
+        },
+        onAcknowledgementTimeout: () => {
+          if (attempt !== pushTestRevision) return;
+          acknowledgementTimedOut = true;
+          if (!responseReceived || !outcome?.accepted) return;
+          pushTestStatus = { message: 'Push service accepted the test. Browser display unconfirmed.', error: false };
+          updateSlot('push', renderPushControls(pushControlProps()));
+        },
+      });
+    } catch {
+      result = { ok: false, accepted: false, acknowledged: false, message: 'Could not send a test alert. Try again later.' };
+    }
+    if (attempt !== pushTestRevision) return;
+    outcome = result;
+    responseReceived = true;
+    pushTestBusy = false;
+    if (result.accepted && result.acknowledged) {
+      pushTestStatus = {
+        message: 'Push service accepted the test. Browser confirmed the notification. Check your desktop or Notification Center.',
+        error: false,
+      };
+    } else if (result.accepted) {
+      pushTestStatus = {
+        message: acknowledgementTimedOut
+          ? 'Push service accepted the test. Browser display unconfirmed.'
+          : 'Push service accepted the test. Waiting for browser confirmation.',
+        error: false,
+      };
+    } else if (result.acknowledged) {
+      pushTestStatus = {
+        message: `Browser confirmed the test notification. Check your desktop or Notification Center. Push service did not confirm acceptance: ${result.message}`,
+        error: true,
+      };
+    } else {
+      pushTestStatus = { message: result.message, error: true };
+    }
+    updateSlot('push', renderPushControls(pushControlProps()));
+    onAnnounce(pushTestStatus.message);
   }
 
   function ruleSignature(p) {
@@ -402,12 +494,13 @@ export function createWatch({
     prefs = normalizePrefs(writePrefs(next), validCountries);
     const rulesChanged = ruleSignature(prefs) !== beforeSig;
     if (rulesChanged) {
+      clearPushTestFeedback();
       rebaselineEngine();
       void syncPushIfActive({ prefs }).then((res) => {
         if (res && !res.skipped) {
           pushConfig = readPushConfig();
           pushStatus = res.ok ? null : { message: res.message, error: true };
-          updateSlot('push', renderPushControls({ pushConfig, pushAvailability, pushStatus, pushBusy, prefs }));
+          updateSlot('push', renderPushControls(pushControlProps()));
         }
       });
     }
@@ -588,17 +681,20 @@ export function createWatch({
         onAnnounce('Watchlist rules cleared');
       } else if (action === 'push-remove') {
         void (async () => {
-          if (pushBusy) return;
+          if (pushBusy || pushTestBusy) return;
+          clearPushTestFeedback();
           pushBusy = true;
           pushStatus = { message: 'Removing this device from background alerts.', error: false };
-          updateSlot('push', renderPushControls({ pushConfig, pushAvailability, pushStatus, pushBusy, prefs }));
+          updateSlot('push', renderPushControls(pushControlProps()));
           const res = await removePushDevice();
           pushConfig = res.config;
           pushBusy = false;
           pushStatus = { message: res.message, error: !res.ok };
-          updateSlot('push', renderPushControls({ pushConfig, pushAvailability, pushStatus, pushBusy, prefs }));
+          updateSlot('push', renderPushControls(pushControlProps()));
           onAnnounce(res.message);
         })();
+      } else if (action === 'push-test') {
+        void runPushTestAlert();
       }
     });
 
@@ -609,12 +705,13 @@ export function createWatch({
     const beforeSig = ruleSignature(prefs);
     prefs = normalizePrefs(next, validCountries);
     if (ruleSignature(prefs) !== beforeSig) {
+      clearPushTestFeedback();
       rebaselineEngine();
       void syncPushIfActive({ prefs }).then((res) => {
         if (res && !res.skipped) {
           pushConfig = readPushConfig();
           pushStatus = res.ok ? null : { message: res.message, error: true };
-          if (dialog?.open) updateSlot('push', renderPushControls({ pushConfig, pushAvailability, pushStatus, pushBusy, prefs }));
+          if (dialog?.open) updateSlot('push', renderPushControls(pushControlProps()));
         }
       });
     }
@@ -625,6 +722,7 @@ export function createWatch({
   });
 
   subscribePushConfig((nextConfig) => {
+    clearPushTestFeedback();
     pushConfig = nextConfig;
     if (nextConfig.pendingDelete) {
       pushStatus = { message: 'Device removal is pending sync. We will retry when online.', error: true };
@@ -634,7 +732,7 @@ export function createWatch({
       pushStatus = null;
     }
     if (dialog?.open) {
-      updateSlot('push', renderPushControls({ pushConfig, pushAvailability, pushStatus, pushBusy, prefs }));
+      updateSlot('push', renderPushControls(pushControlProps()));
     }
   });
 
@@ -645,7 +743,7 @@ export function createWatch({
       if (res.message || res.ok) {
         pushStatus = { message: res.message, error: !res.ok };
         if (res.ok && !res.message) pushStatus = null;
-        if (dialog?.open) updateSlot('push', renderPushControls({ pushConfig, pushAvailability, pushStatus, pushBusy, prefs }));
+        if (dialog?.open) updateSlot('push', renderPushControls(pushControlProps()));
       }
     });
   };

@@ -117,6 +117,8 @@ Keep Live open for open-tab alerts on reports published within the past two hour
 
 If this Meridian server has background alerts enabled, **Manage** offers separate opt-in toggles for background breaking alerts and a daily 24-hour briefing alert at a chosen local time. Turning either on registers the minimal `public/meridian-sw.js` service worker and sends your browser push subscription, watchlist rules, schedule and time zone to this server using a random browser-generated device key. Notification text may appear on your lock screen, and pausing or clearing all rules suspends background sends. You can turn either off or remove the device at any time.
 
+After opting in and syncing settings, **Send test alert** sends one generic test to this device only. No watchlist rules are required, and the alert contains no watchlist details. Meridian never sends test alerts automatically. Status separates push-service acceptance from browser confirmation. Confirmation means the browser reported displaying the alert, not that you saw it. To check manually, opt in, keep Manage open, click the button, and check the device notification and status. Automated tests never send alerts.
+
 ## Country Intelligence
 
 `countries.html`, linked as Countries, has a searchable page for each country with history, ties, money and security. Some countries, such as Cuba and Iran, have researched, sourced timelines. The other pages use archived CIA World Factbook text. Details: [docs/country-intelligence.md](docs/country-intelligence.md).
