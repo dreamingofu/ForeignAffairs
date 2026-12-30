@@ -68,13 +68,21 @@ export function parseFeed(xml, source) {
     const id = articleId(source, guid || link);
     if (seen.has(id) || seen.has(link)) return [];
     seen.add(id).add(link);
-    const summary = source.headlinesOnly ? '' : shorten(plain(item.description));
+    const fullSummary = source.headlinesOnly ? '' : plain(item.description);
+    const summary = shorten(fullSummary);
+    const summaryTruncated = fullSummary.length > SUMMARY_LENGTH;
+    const creators = source.readAuthor
+      ? [item['dc:creator']].flat().map((v) => (typeof v === 'string' || typeof v?.['#text'] === 'string' ? plain(v) : '')).filter(Boolean)
+      : [];
+    const author = creators.join(', ');
     const { level, matched } = estimateSeverity(`${title} ${summary}`);
     return [{
       id,
       source: source.id,
       title,
       summary,
+      ...(summaryTruncated && { summaryTruncated: true }),
+      ...(author && { author }),
       link,
       ...readTime(item.pubDate ?? item['a10:updated'], source), // The EU Council uses the Atom element.
       place: estimateLocation(withoutDollars(title), withoutDollars(summary)),

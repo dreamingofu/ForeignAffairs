@@ -39,7 +39,7 @@ function basis(story) {
   const record = story.occurredAt !== undefined;
   return html`${section('sources', 'What this rests on')}
     <ul class="basis">
-      <li><strong>The ${record ? 'record' : 'report'}.</strong> The ${record ? 'title, time, position and magnitude' : 'headline and summary'} come from ${sourceName(story.source)}. Meridian has not verified them. ${sourceNote(story.source)}</li>
+      <li><strong>The ${record ? 'record' : 'report'}.</strong> The ${record ? 'title, time, position and magnitude' : 'headline and summary'} come from ${sourceName(story.source)}. Meridian has not verified them. ${sourceNote(story.source, story)}</li>
       <li><strong>Related reports.</strong> ${reports > 1 ? `${reports} articles from ${publishersText(story)} have similar headlines. That is not confirmation, because they may repeat one source.` : 'No other article on file has a similar headline. That says nothing about whether the report is right.'}</li>
       <li><strong>The background.</strong> Meridian picked it by matching names and subjects. It was not written about this report, so it neither confirms nor contradicts it.</li>
     </ul>`;

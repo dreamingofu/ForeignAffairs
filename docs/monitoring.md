@@ -41,7 +41,7 @@ node scripts/monitor.mjs --base http://localhost:4174     # a server on this mac
 
 The sources are whatever the server lists, so adding or removing one needs no change here. This also means that a source removed by mistake is not noticed. A feed with 0 items is fine as long as it was read.
 
-The collector asks a healthy feed at least every 5 minutes, which is where these limits come from. They are constants at the top of the script. If `server/schedule.js` changes, check them again.
+The scheduler caps HTTP-derived waits at 5 minutes, unless a source sets a longer `minWait` in `src/data/sources.js` (currently up to 10 minutes for Global Voices and the Federal Register). The limits are constants at the top of the script. If `server/schedule.js` or a source's `minWait` changes, check them again.
 
 One attempt of a check may take 10 seconds. A failure is tried again after 2 and then 5 seconds, except for answers that will not change by themselves, such as 403, 404 or a redirect. A whole run therefore ends within about 40 seconds.
 
