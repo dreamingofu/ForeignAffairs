@@ -223,3 +223,69 @@ test('matches spelling variants and keeps recurring briefings and Spanish filler
     article('dw', 'Iran: Taftan border crossing reopens after quarantine'),
   ));
 });
+
+test('never groups distinct official notices from the same institution even with identical templates', () => {
+  const unA = article('un', 'Security Council briefing on peacekeeping mandate', {
+    link: 'https://news.un.org/en/story/2026/12/1001',
+  });
+  const unB = article('un', 'Security Council briefing on peacekeeping mandate', {
+    link: 'https://news.un.org/en/story/2026/12/1002',
+  });
+  assert.ok(!together(unA, unB), 'distinct UN URLs stay separate');
+
+  const unSameA = article('un', 'Security Council briefing on peacekeeping mandate', {
+    link: 'https://news.un.org/en/story/2026/12/1001?utm_source=rss',
+    hoursAgo: 2,
+  });
+  const unSameB = article('un', 'Security Council briefing on peacekeeping mandate', {
+    link: 'https://news.un.org/en/story/2026/12/1001#top',
+    hoursAgo: 1,
+  });
+  const [deduped] = toStories(groupCoverage([unSameA, unSameB]));
+  assert.deepEqual(deduped.coverage.map((c) => c.id), [unSameB.id]);
+  assert.deepEqual(deduped.aliases, [unSameA.id]);
+
+  // Verify the generic sourceRole rule with OFAC and EU Council fixtures matching expanded.json.
+  const expandedSources = [
+    { id: 'ofac', name: 'Federal Register', role: 'US government sanctions notices' },
+    { id: 'eucouncil', name: 'EU Council', role: 'EU institution' },
+  ];
+  const ofacA = article('ofac', 'Notice of OFAC Sanctions Action', {
+    link: 'https://www.federalregister.gov/documents/2026/12/11/2026-25230/notice-of-ofac-sanctions-action',
+  });
+  const ofacB = article('ofac', 'Notice of OFAC Sanctions Action', {
+    link: 'https://www.federalregister.gov/documents/2026/12/11/2026-25214/notice-of-ofac-sanctions-action',
+  });
+  const euRussia = article('eucouncil', 'Statement by the High Representative on behalf of the EU on the alignment of certain countries concerning restrictive measures in view of Russia’s destabilising activities', {
+    link: 'https://www.consilium.europa.eu/en/press/press-releases/2026/12/23/russia/',
+  });
+  const euCyber = article('eucouncil', 'Statement by the High Representative on behalf of the EU on the alignment of certain countries concerning restrictive measures against cyber-attacks threatening the Union or its Member States', {
+    link: 'https://www.consilium.europa.eu/en/press/press-releases/2026/12/23/cyber/',
+  });
+  const euDrc = article('eucouncil', 'Statement by the High Representative on behalf of the EU on the alignment of certain countries concerning restrictive measures in view of the situation in the Democratic Republic of the Congo', {
+    link: 'https://www.consilium.europa.eu/en/press/press-releases/2026/12/23/drc/',
+  });
+  const grouped = groupCoverage([ofacA, ofacB, euRussia, euCyber, euDrc], expandedSources);
+  assert.equal(new Set(grouped.map((i) => i.group)).size, 5);
+});
+
+test('keeps distinct same-publisher Spanish explainers apart while keeping canonical dedupe', () => {
+  const explainerA = article('mundo', 'Qué dicen los expertos sobre la supuesta amenaza de los drones de Cuba a EE.UU. (y cuál es la capacidad militar de la isla)', {
+    link: 'https://www.bbc.com/mundo/articles/c65yyv12n15no?at_medium=RSS&at_campaign=rss',
+  });
+  const explainerB = article('mundo', 'Por qué EE.UU atacó a Cuba y otras preguntas sobre la operación militar contra la isla', {
+    link: 'https://www.bbc.com/mundo/watch/cv988380jre2o?at_medium=RSS&at_campaign=rss',
+  });
+  assert.ok(!together(explainerA, explainerB));
+
+  const samePageA = article('mundo', 'Por qué EE.UU atacó a Cuba', {
+    link: 'https://www.bbc.com/mundo/watch/cv988380jre2o?at_medium=RSS',
+    hoursAgo: 2,
+  });
+  const samePageB = article('mundo', 'Por qué EE.UU atacó a Cuba y otras preguntas', {
+    link: 'https://www.bbc.com/mundo/watch/cv988380jre2o#top',
+    hoursAgo: 1,
+  });
+  const [deduped] = toStories(groupCoverage([samePageA, samePageB]));
+  assert.deepEqual(deduped.coverage.map((c) => c.id), [samePageB.id]);
+});

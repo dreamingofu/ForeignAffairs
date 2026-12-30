@@ -82,6 +82,7 @@ const FIGURATIVE = new RegExp([
   'box[- ]office bombs?', 'bath bombs?', 'photo ?bomb\\w*', 'death (?:sentences?|penalty|row|threats?|valley)', 'dead (?:sea|heat|end|line)s?', 'diplomatic coup', 'coup de grace',
   'shooting stars?', '(?:film|video|photo) shooting', 'kill(?:s|ed|ing)? (?:the |a )?(?:bill|deal|proposal|plan|time)',
   'str(?:ikes?|uck|iking) (?:an? |the )?(?:\\w+ )?(?:deals?|agreements?|accords?|balance|chord|tone)',
+  '(?:rig|do|ride|win|live|fight|vote|sink) (?:and|or) die', '(?:do|ride|win|live)-or-die', 'never say die', 'die[- ]hard', 'to die for',
   '(?:general|rail|train|bus|tube|hunger|labou?r|transport|pilots?|teachers?|doctors?|nurses?|drivers?|workers?)[’\']?s?[’\']? strikes?',
   'strikes? (?:on|over) (?:mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|pay|pensions|wages)',
   'di(?:es|ed) (?:peacefully|(?:at |aged )(?:the age of )?\\d+)(?! (?:after|when|in (?:an? )?(?:attack|crash|strike|shooting)))',
@@ -145,6 +146,17 @@ function discount(text, at, word, since) {
 const RANK = { high: 2, medium: 1, low: 0 };
 const unique = (list) => [...new Set(list)];
 
+const ROUNDUP_FIRST = /(?<![\p{L}\d])First,\s+/u;
+const ROUNDUP_THEN = /\.\s+Then,\s+/u;
+
+function roundupStart(text) {
+  const first = text.match(ROUNDUP_FIRST);
+  if (!first) return -1;
+  const afterFirst = first.index + first[0].length;
+  const then = text.slice(afterFirst).match(ROUNDUP_THEN);
+  return then ? afterFirst + then.index : -1;
+}
+
 /**
  * A level with the reasons for it, in words a reader can check against the text.
  * `matched` is the first word that set the level. `literal` is the text without the words that were ruled out.
@@ -153,7 +165,13 @@ export function explainSeverity(text, now = Date.now()) {
   const since = recentYear(now);
   const ruledOut = [];
   const blank = (word) => ' '.repeat(word.length);
-  let literal = text.replace(FIGURATIVE, (word) => {
+  // Two-item roundup summaries ("First, ... . Then, ...") attach an unrelated story after "Then,".
+  const cut = roundupStart(text);
+  let literal = cut >= 0
+    ? `${text.slice(0, cut)}${blank(text.slice(cut))}`
+    : text;
+  if (cut >= 0) ruledOut.push('A later item in this roundup summary was ignored so another story does not set this level.');
+  literal = literal.replace(FIGURATIVE, (word) => {
     ruledOut.push(`“${word}” was ignored, because it does not describe an attack or a disaster here.`);
     return blank(word);
   });
