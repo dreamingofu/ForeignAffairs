@@ -189,8 +189,8 @@ const RISK_RULES = [
   {
     reason: 'reports a disputed military or security claim',
     pattern: wholeWords([
-      'denies (?:an? )?(?:attack|strike|sabotage|raid|shelling)|accuses?[\\s\\S]{0,40}of (?:attack|strike|sabotage|drone)',
-      'niega (?:un )?(?:ataque|bombardeo|sabotaje)|acusa[\\s\\S]{0,40}de (?:ataque|sabotaje)',
+      'denies (?:an? )?(?:cyber-?attack|attack|strike|sabotage|raid|shelling)|accuses?[\\s\\S]{0,40}of (?:attack|strike|sabotage|drone)',
+      'niega (?:un )?(?:ciberataque|ataque|bombardeo|sabotaje)|acusa[\\s\\S]{0,40}de (?:ataque|sabotaje)',
     ].join('|')),
   },
 ];
@@ -244,14 +244,84 @@ const DIPLOMACY_RULES = [
   },
 ];
 
+// Clause guard for every lane. A match does not count when its own clause says it did not happen, is denied,
+// or (for restrictions) has been lifted. Setbacks, refusals and restrictions that stay in force still count.
+const CLAUSE = new RegExp([
+  '[;:!?–—]|(?<!(?<![\\p{L}\\d])\\p{Lu})[.,](?!\\d)|\\s-\\s',
+  '(?<![\\p{L}\\d])(?:but|while|although|though|however|as|after|following|since|when|despite|amid|over|if|pero|mientras|aunque|tras|cuando|si)(?![\\p{L}\\d])',
+  '(?<![\\p{L}\\d])(?:and|y) (?=(?:impos|extend|expand|tighten|announc|threaten|warn|clos|deploy|expel|sever|hold|resum|open|maintain|insist|launch|invad|intensif|escalat|impon|lanz|ampl[íi]|anunci|amenaz|cierr|reanud)\\p{L}*(?<!ing)(?![\\p{L}\\d]))',
+].join('|'), 'iu');
+const WORD = '[\\p{L}\\d.’\'-]+';
+const gap = (max, stop) => `(?: (?!(?:${stop})(?![\\p{L}\\d]))${WORD}){0,${max}}`;
+const before = (words) => new RegExp(`(?<![\\p{L}\\d])(?:${words})$`, 'iu');
+
+// "No breakthrough in peace talks" and "no aceptará sanciones" say nothing against the talks or the sanctions.
+const NOT_ABOUT_IT = 'in|on|at|of|to|for|from|with|without|sin|before|antes|under|through|en|de|del|para|con|ante|a|end|let-up|sign|progress|breakthrough|only|longer|one|matter|fewer|less|ships?|tankers?|vessels?|traffic|acept\\p{L}*|toler\\p{L}*|permit\\p{L}*|descart\\p{L}*|reconoc\\p{L}*|ced\\p{L}*|cumpl\\p{L}*|avances?|se[ñn]al(?:es)?|fin';
+const PLANS = '(?: (?:plans?|intention|need|evidence|reports?|hay planes|planes|intenci[óo]n|pruebas?) (?:for|to|of|de|para))?';
+const CARRIED = '(?: (?:currently|yet|to|a|an|any|the|new|fresh|further|formal|plan(?:ned|ning)?|intend(?:ing)?|seek(?:ing)?|consider(?:ing)?|going|be|been|being|have|having|hold(?:ing)?|held|in|under|facing|sign(?:ed|ing)?|impos(?:e|ed|ing)|launch(?:ed|ing)?|start(?:ed|ing)?)){0,5}';
+// Denying a breach, a role or access confirms that the treaty, attack or site exists.
+const NOT_DENIED = 'violat\\p{L}*|breach\\p{L}*|breaking|evad\\p{L}*|flout\\p{L}*|undermin\\p{L}*|delay\\p{L}*|stall\\p{L}*|derail\\p{L}*|leaving|quitting|involvement|role|responsibility|links?|behind|access|entry|violar|incumplir|evadir|participaci[óo]n|responsabilidad|acceso';
+const DENIED_BEFORE = [
+  `(?<!with )no${PLANS}${gap(3, NOT_ABOUT_IT)}`,
+  `(?:not(?! to)|(?:decid|agree|opt|vow|pledg|promis|cho)\\p{L}* not to|never|cannot|\\p{L}+n[’']t|yet to|no longer)${CARRIED}`,
+  `(?:den(?:y|ies|ied|ying)|denials? of|(?:reject|dismiss|refut)(?:s|es|ed)? (?:claims?|reports?|rumou?rs?|allegations?)|nieg[ao]n?|neg[óo]|desmiente[n]?|desminti[óo])${gap(7, NOT_DENIED)}`,
+].join('|');
+const NOT_HAPPENING = before(`${DENIED_BEFORE}|(?<=^\\s*)sin${gap(2, NOT_ABOUT_IT)}`);
+const NEGATED = {
+  conflict: NOT_HAPPENING,
+  diplomacy: NOT_HAPPENING,
+  // Talks that end "without a ceasefire" are a setback, but "without sanctions" means there are none.
+  risk: before(`${DENIED_BEFORE}|(?:without|with no|sin|(?<!not |n[’']t |never )(?:rul(?:es|ed) out|averts?|averted)|(?<!no )descarta[n]?)${gap(3, NOT_ABOUT_IT)}`),
+};
+const NEGATED_AFTER = new RegExp(`^(?: (?:on|with|for|between|of|against|in|con|contra|entre|de|a|en|sobre)(?: ${WORD}){1,4}?)?(?:${[
+  '(?: (?:is|are|was|were|has|have|had|been|be))*(?: (?:not|never)|(?<=\\p{L})n[’\']t)(?: (?:yet|been|being|currently|be))* (?:in (?:place|force|effect)|under ?way|planned|scheduled|imposed|signed|happening|taking place|held|started|begun)',
+  ' (?:is|are|was|were) (?:denied|false|untrue|baseless)| denied by',
+  ' no (?:se |est[áa]n? |han? sido |fue(?:ron)? )*(?:firm|impus|impuest|planead|previst|en marcha|en vigor|celebr)\\p{L}*',
+].join('|')})(?![\\p{L}\\d])`, 'iu');
+// Long patterns can span the denial itself: "Government denies it suspends ties".
+const NEGATED_INSIDE = /^(?!warn|adviert)[^.;]*\s(?:den(?:y|ies|ied)|nieg[ao]n?|not (?:sever|break|cut|suspend|block|clos|halt|seiz|attack|threat)\p{L}*)\s/iu;
+const CONDITION = /^[^.;]* (?:if|unless|until|once|hasta|si|salvo)(?![\p{L}\d])/iu;
+
+const RESTRICTION = /sanction|sancion|blockade|bloqueo|embargo|freeze|frozen|congela|export|restricti|tariff/iu;
+const LIFTED_BEFORE = before(`(?:lift|end|eas|remov|suspend|waiv|scrapp?|revok|repeal|releas)(?:e|s|es|ed|ing)? ?(?:of|to)?${gap(5, 'with|by|new|fresh|more|impos\\p{L}*|truce|deal|talks|waivers?|relief')}|(?:levanta|alivia|elimina|suspende|retira)(?:n|r|ron)?${gap(5, 'con|nuev[oa]s?')}|levant[óo]${gap(5, 'con|nuev[oa]s?')}|fin (?:de|del|al?)${gap(3, 'con')}`);
+const LIFTED_AFTER = new RegExp(`^(?: (?:relief|waivers?)|(?: (?:on|against|of|contra|a|de|sobre)${gap(4, 'not|no|never|may|might|could|podr[íi]an?')})?(?: (?:is|are|was|were|has|have|to|will|be|been|being|finally|partly|partially|officially|fueron|han sido|son))* (?:lifted|eased|ended|removed|suspended|waived|scrapped|revoked|expired?|levantad[oa]s?|suspendid[oa]s?))(?![\\p{L}\\d])`, 'iu');
+// Relief that is refused, requested or only possible leaves the restriction in place.
+const NOT_LIFTED = wholeWords('not|no|never|cannot|\\p{L}+n[’\']t|without|refus\\p{L}*|reject\\p{L}*|den(?:y|ies|ied|ying)|fail\\p{L}*|urg\\p{L}*|call(?:s|ed|ing)?|demand\\p{L}*|seek\\p{L}*|wants?|asks?|appeals?|press\\p{L}*|consider\\p{L}*|weigh\\p{L}*|mulls?|could|may|might|would|until|unless|oppos\\p{L}*|blocks?|bid|push\\p{L}*|talks|hopes?|efforts?|nieg[ao]n?|rechaza[n]?|pide[n]?|exige[n]?|insta[n]?|podr[íi]a[n]?|sin');
+
+function isDismissed(text, match, lane) {
+  const end = match.index + match[0].length;
+  const head = text.slice(0, match.index).split(CLAUSE).at(-1).trimEnd();
+  const tail = text.slice(end).split(CLAUSE)[0];
+  const conditional = CONDITION.test(text.slice(end));
+  if (lane === 'risk') {
+    const lifting = head.match(LIFTED_BEFORE);
+    const liftedBefore = Boolean(lifting) && RESTRICTION.test(lifting[0] + match[0]);
+    const liftedAfter = RESTRICTION.test(match[0]) && LIFTED_AFTER.test(tail);
+    // "Ends sanctions relief" tightens again, so two reversals cancel out.
+    if (liftedBefore || liftedAfter) return liftedBefore !== liftedAfter && !conditional && !NOT_LIFTED.test(head);
+  }
+  // "No ceasefire until" is a live position, but "no offensive until" still means no offensive.
+  if (conditional && lane !== 'conflict') return false;
+  return NEGATED[lane].test(head) || NEGATED_AFTER.test(tail) || NEGATED_INSIDE.test(match[0]);
+}
+
+function hasActiveMatch(rule, text, lane, dismissed) {
+  if (dismissed.has(rule) || rule.skipIf?.(text) || !rule.pattern.test(text)) return false;
+  const matches = [...text.matchAll(new RegExp(rule.pattern, 'giu'))];
+  if (matches.some((match) => !isDismissed(text, match, lane))) return true;
+  dismissed.add(rule);
+  return false;
+}
+
 const SIGNAL_CACHE = new Map();
 const MAX_CACHE = 1500;
 
-function matchText(text, sourceLabel, { allowConflict, literal }) {
+// `dismissed` collects rules whose event the headline denies, so the summary cannot bring the same one back.
+function matchText(text, sourceLabel, { allowConflict, literal, dismissed }) {
   if (allowConflict) {
     const clause = mainClauseForConflict(literal);
     for (const rule of CONFLICT_RULES) {
-      if (rule.pattern.test(clause)) {
+      if (hasActiveMatch(rule, clause, 'conflict', dismissed)) {
         return { lane: 'conflict', from: sourceLabel, reason: `${sourceLabel} ${rule.reason}` };
       }
     }
@@ -265,8 +335,7 @@ function matchText(text, sourceLabel, { allowConflict, literal }) {
 
   for (const [lane, rules] of firstRules) {
     for (const rule of rules) {
-      if (rule.skipIf?.(text)) continue;
-      if (rule.pattern.test(text)) {
+      if (hasActiveMatch(rule, text, lane, dismissed)) {
         return { lane, from: sourceLabel, reason: `${sourceLabel} ${rule.reason}` };
       }
     }
@@ -287,6 +356,7 @@ export function classifySignal(title = '', summary = '') {
 
   let result = null;
   if (cleanTitle && !OPINION_OR_FEATURE.test(cleanTitle) && !HISTORICAL.test(cleanTitle) && !NON_GEOPOLITICAL.test(cleanTitle)) {
+    const dismissed = new Set();
     const titleEval = explainSeverity(cleanTitle);
     const titleSkipConflict = HYPOTHETICAL.test(cleanTitle)
       || DENIED_OR_WARNING.test(cleanTitle)
@@ -294,7 +364,7 @@ export function classifySignal(title = '', summary = '') {
       || DRILL_OR_AFTERMATH.test(cleanTitle)
       || titleEval.reasons.some((r) => NON_EVENT_SEVERITY.test(r));
 
-    result = matchText(cleanTitle, 'Headline', { allowConflict: !titleSkipConflict, literal: titleEval.literal });
+    result = matchText(cleanTitle, 'Headline', { allowConflict: !titleSkipConflict, literal: titleEval.literal, dismissed });
 
     // Use summary only when the headline is not a routine/non-event lead or protest reaction.
     if (!result && cleanSummary && !HYPOTHETICAL.test(cleanTitle) && !NON_GEOPOLITICAL.test(cleanSummary)
@@ -305,7 +375,7 @@ export function classifySignal(title = '', summary = '') {
         || DENIED_OR_WARNING.test(cleanSummary)
         || DRILL_OR_AFTERMATH.test(cleanSummary)
         || sumEval.reasons.some((r) => NON_EVENT_SEVERITY.test(r));
-      result = matchText(cleanSummary, 'Summary', { allowConflict: !summarySkipConflict, literal: summaryLiteral });
+      result = matchText(cleanSummary, 'Summary', { allowConflict: !summarySkipConflict, literal: summaryLiteral, dismissed });
     }
   }
 

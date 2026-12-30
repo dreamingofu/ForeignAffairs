@@ -3,7 +3,6 @@
 import { preferCurrent } from '../context/archive.js';
 import { sourceRole } from '../data/sources.js';
 import { publisherOf, toStories } from '../lib/coverage.js';
-import { eventTime } from '../lib/events.js';
 import { describeWording } from '../lib/provenance.js';
 import { classifySignal } from './signals.js';
 
@@ -45,7 +44,8 @@ function isReliable(entry, windowStart, nowValue, staleSources) {
   if (!entry || typeof entry !== 'object') return false;
   if (typeof entry.id !== 'string' || !entry.id.startsWith('live-')) return false;
   if (entry.dateOnly === true || entry.stale === true || staleSources.has(entry.source)) return false;
-  const at = eventTime(entry);
+  // Lanes cover publication time, so an event time alone never places an item in the window.
+  const at = entry.publishedAt;
   if (typeof at !== 'number' || !Number.isFinite(at)) return false;
   return at > windowStart && at <= nowValue;
 }
@@ -65,8 +65,8 @@ function dedupeCanonical(stories) {
       continue;
     }
     // Prefer current over archived, then newer timestamp, then broader publisher count.
-    const existingRank = [existing.archived ? 0 : 1, eventTime(existing) ?? 0, countSources(existing).publishers];
-    const nextRank = [story.archived ? 0 : 1, eventTime(story) ?? 0, countSources(story).publishers];
+    const existingRank = [existing.archived ? 0 : 1, existing.publishedAt, countSources(existing).publishers];
+    const nextRank = [story.archived ? 0 : 1, story.publishedAt, countSources(story).publishers];
     const better = nextRank[0] > existingRank[0]
       || (nextRank[0] === existingRank[0] && nextRank[1] > existingRank[1])
       || (nextRank[0] === existingRank[0] && nextRank[1] === existingRank[1] && nextRank[2] > existingRank[2]);
@@ -155,7 +155,7 @@ export function buildIntelligence(items, { now = Date.now(), hours = 24, sources
     const signal = classifySignal(story.title, story.summary);
     if (!signal) continue;
 
-    const at = eventTime(story);
+    const at = story.publishedAt;
     const counts = countSources(story);
     const row = {
       story,

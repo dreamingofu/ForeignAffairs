@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildIntelligence } from '../src/intelligence/analysis.js';
+import { classifySignal } from '../src/intelligence/signals.js';
 
 const NOW = Date.parse('2026-12-30T09:00:00Z');
 const MIN = 60e3;
@@ -297,4 +298,125 @@ test('avoids single place crowding out other places in top ranked slots and buil
   assert.equal(boundary.bins[0], 1);
   assert.equal(boundary.bins[11], 1);
   assert.equal(boundary.bins.reduce((a, b) => a + b, 0), 2);
+});
+
+const lanesOf = (rows) => rows.map(([title, summary]) => [title, classifySignal(title, summary)?.lane ?? null]);
+
+test('does not report negated, denied or ended risk and diplomacy as affirmative signals', () => {
+  const quiet = [
+    ['Government denies plans to close border'],
+    ['Envoy denies peace talks are underway'],
+    ['No ceasefire talks planned'],
+    ['No sanctions imposed on Iran'],
+    ['No U.S. sanctions imposed on Iran'],
+    ['No naval blockade in place'],
+    ['US and China did not sign treaty'],
+    ['US decides not to impose new sanctions on Iran'],
+    ['Ministry says it won’t impose fresh sanctions'],
+    ['Government denies it suspends ties with Cuba'],
+    ['Minister rules out sanctions on Iran'],
+    ['Kremlin dismisses reports of peace talks'],
+    ['Peace talks with Hamas are not under way'],
+    ['Ceasefire not in place, says ministry'],
+    // Relief is not a new threat.
+    ['EU lifts sanctions on Syria'],
+    ['Sanctions on Syria lifted'],
+    ['US ends naval blockade of Cuba'],
+    ['Naval blockade of Cuba has been lifted'],
+    // Spanish.
+    ['No hay negociaciones de paz, dice el ministro'],
+    ['Gobierno niega que suspenda relaciones y negociaciones de paz'],
+    ['China y EE UU no firmaron el tratado'],
+    ['Sin sanciones contra Irán'],
+    ['Sanciones contra Irán no fueron impuestas'],
+    ['UE levanta sanciones a Siria'],
+    ['Fin del bloqueo naval a Cuba'],
+  ];
+  assert.deepEqual(lanesOf(quiet), quiet.map(([title]) => [title, null]));
+});
+
+test('keeps real warnings, continuing restrictions, talks and setbacks despite negative wording', () => {
+  const kept = [
+    // Restrictions that stay in force, or relief that is only sought or conditional.
+    ['Russia will not lift sanctions', 'risk'],
+    ['EU refuses to lift sanctions on Russia', 'risk'],
+    ['Sanctions on Syria not lifted', 'risk'],
+    ['Sanctions on Syria may be lifted', 'risk'],
+    ['No end to blockade of Gaza', 'risk'],
+    ['Cuba urges US to end blockade', 'risk'],
+    ['General Assembly called for an end to the US embargo', 'risk'],
+    ['US will lift sanctions if Iran halts enrichment', 'risk'],
+    ['US ends sanctions waiver for Iran', 'risk'],
+    ['UE se niega a levantar sanciones a Rusia', 'risk'],
+    // Negative words that do not cancel the threat.
+    ['US does not rule out sanctions on Iran', 'risk'],
+    ['China warns US not to impose sanctions', 'risk'],
+    ['Iran warns it will not accept sanctions', 'risk'],
+    ['Irán no aceptará sanciones', 'risk'],
+    ['Iran denies IAEA access to nuclear site', 'risk'],
+    ['Russia denies evading sanctions', 'risk'],
+    ['Russia denies cyberattack on government network', 'risk'],
+    ['Russia denies attack on tanker', 'risk'],
+    // A separate clause still counts.
+    ['US lifts sanctions on Syria but imposes new sanctions on Iran', 'risk'],
+    ['EU lifts sanctions on Syria and imposes sanctions on Iran', 'risk'],
+    ['Iran denies peace talks, threatens to close border', 'risk'],
+    ['No sanctions imposed as peace talks resume', 'diplomacy'],
+    ['India denied the claim and maintained that the treaty stays in abeyance', 'diplomacy'],
+    // Setbacks and stalled talks are diplomacy coverage.
+    ['No breakthrough in peace talks', 'diplomacy'],
+    ['No progress in ceasefire talks as fighting continues', 'diplomacy'],
+    ['Peace talks collapse without agreement', 'diplomacy'],
+    ['Talks end without ceasefire deal', 'diplomacy'],
+    ['Iran rejects ceasefire proposal', 'diplomacy'],
+    ['Iran refuses to resume nuclear talks', 'diplomacy'],
+    ['Israel denies violating ceasefire', 'diplomacy'],
+    ['Ukraine: no peace without security guarantees', 'diplomacy'],
+    ['No ceasefire until hostages are freed, minister says', 'diplomacy'],
+    ['Fracasan las negociaciones de paz sin acuerdo', 'diplomacy'],
+  ];
+  assert.deepEqual(lanesOf(kept.map(([title]) => [title])), kept);
+});
+
+test('does not revive a denied headline event from the summary but keeps independent summary signals', () => {
+  const rows = [
+    ['Government denies plans to close border', 'Reports said the country closes its border on Friday.', null],
+    ['Envoy denies peace talks are underway', 'Local media had reported peace talks in Geneva.', null],
+    ['EU lifts sanctions on Syria', 'The sanctions were imposed a decade earlier.', null],
+    ['Ministers gather in Brussels', 'No new sanctions were imposed.', null],
+    ['Ministers gather in Brussels', 'No new sanctions were imposed. Iran threatens to close its airspace.', 'risk'],
+    ['No sanctions imposed on Iran', 'Inspectors reported wider uranium enrichment.', 'risk'],
+    ['US and China did not sign treaty', 'The foreign ministers meet again on Monday.', 'diplomacy'],
+  ];
+  assert.deepEqual(rows.map(([t, s]) => [t, s, classifySignal(t, s)?.lane ?? null]), rows);
+});
+
+test('requires a publication time even when an item carries an event time', () => {
+  const title = 'Peace talks open in Geneva';
+  const eventOnly = [null, undefined].map((publishedAt) => ({ ...story('bbc', title, { occurredAt: NOW - 1000 }), publishedAt }));
+  assert.equal(buildIntelligence(eventOnly, { now: NOW, hours: 24 }).total, 0);
+
+  const both = story('bbc', title, { id: 'live-both', minsAgo: 60, occurredAt: NOW - 1000 });
+  const out = buildIntelligence([...eventOnly, both], { now: NOW, hours: 24 });
+  assert.deepEqual(out.lanes.diplomacy.map((r) => [r.story.id, r.at]), [['live-both', NOW - HOUR]]);
+});
+
+test('does not report negated armed action as conflict but keeps genuine reports', () => {
+  const rows = [
+    ['No ground offensive planned', undefined, null],
+    ['No ground offensive in northern Syria', undefined, null],
+    ['No ground offensive until talks end, minister says', undefined, null],
+    ['Israel has not launched a ground offensive', undefined, null],
+    ['No hay ofensiva terrestre', undefined, null],
+    ['No ground offensive planned', 'Local media had reported a ground offensive.', null],
+    ['No ground offensive planned', 'Airstrikes hit a depot overnight.', 'conflict'],
+    ['Ground offensive begins in northern Syria', undefined, 'conflict'],
+    ['No let-up in ground offensive', undefined, 'conflict'],
+    ['No end to heavy fighting in Sudan', undefined, 'conflict'],
+    ['No ceasefire, ground offensive continues', undefined, 'conflict'],
+    ['Israel accepts no truce and launches ground offensive', undefined, 'conflict'],
+    ['No warning before ground offensive, residents say', undefined, 'conflict'],
+    ['Comienza ofensiva terrestre sin tregua', undefined, 'conflict'],
+  ];
+  assert.deepEqual(rows.map(([t, s]) => [t, s, classifySignal(t, s)?.lane ?? null]), rows);
 });
